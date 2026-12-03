@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Causeway Count</title>
+<meta name="description" content="Vehicles counted on the Woodlands and Tuas checkpoint traffic cameras, both directions, compared with what is usual.">
+<meta name="theme-color" content="#0a6b3c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Causeway Count">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a glanceable road-side utility: plain words, numbers first, no fuss.
+   IDEA: the green overhead expressway sign over the checkpoint lanes, one panel per crossing.
+   PICTURE: the camera photo itself, with the counted lanes and vehicles drawn on it.
+   COLOUR and TYPE: sign green + white, LTA-label yellow for "busier", orange/cyan for the two directions; Overpass (highway lettering).
+   LAYOUT: two sign panels first, then the camera with its overlay, then today vs usual, then the small print. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0b1510);--ink:light-dark(#0e1a14,#eef3ef);--mute:light-dark(#53625a,#a7b5ad);
+  --line:light-dark(#dfe6e1,#22332a);--card:light-dark(#f4f7f5,#13211a);
+  --sign:#0a6b3c;--sign2:#085a32;--signink:#ffffff;--yellow:#ffd200;--red:#ff6a4d;
+  --jb:#ff8a1f;--sg:#21b8f0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:800;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}
+h2{font-size:clamp(22px,3vw,30px);margin-bottom:14px}
+p{margin:.4em 0;max-width:68ch}
+a{color:inherit}
+.top{background:var(--sign);color:var(--signink);padding-bottom:0}
+.top .row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px}
+.status{font-size:15px;opacity:.92}
+.status b{font-weight:600}
+.stale{background:var(--yellow);color:#111;border-radius:6px;padding:2px 8px;font-weight:600}
+/* sign panels */
+.signs{background:var(--sign);color:var(--signink);padding-top:18px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.sign{background:var(--sign2);border:3px solid #fff;border-radius:14px;padding:16px 18px 10px;box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.sign h3{margin:0 0 6px;font-size:21px;font-weight:800;display:flex;justify-content:space-between;gap:8px}
+.sign h3 small{font-size:13px;font-weight:400;opacity:.85;align-self:center}
+.lane{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.28)}
+.lane:first-of-type{border-top:0}
+.arrow{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:24px;color:#111}
+.to-jb .arrow{background:var(--jb)}.to-sg .arrow{background:var(--sg)}
+.dest{font-weight:600;font-size:18px;line-height:1.2}
+.dest .mix{display:block;font-weight:400;font-size:13px;opacity:.88;margin-top:3px}
+.num{font-size:clamp(34px,5vw,46px);font-weight:800;line-height:1;text-align:right;white-space:nowrap}
+.num small{display:block;font-size:13px;font-weight:400;opacity:.85;margin-top:2px}
+.pill{grid-column:2 / 4;justify-self:start;font-size:14px;font-weight:600;border-radius:999px;padding:3px 12px;background:rgba(255,255,255,.14)}
+.pill.busier{background:var(--yellow);color:#111}.pill.much{background:var(--red);color:#111}
+.pill.quieter{background:#fff;color:var(--sign2)}
+/* cameras */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
+.photo{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
+.photo img,.photo svg{position:absolute;inset:0;width:100%;height:100%}
+.photo img{object-fit:cover}
+.photo .msg{position:absolute;inset:auto 0 0 0;padding:8px 12px;background:rgba(0,0,0,.6);color:#fff;font-size:14px}
+.caption{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;color:var(--mute);font-size:14px;margin-top:8px}
+.key{display:inline-flex;align-items:center;gap:6px;margin-right:14px;white-space:nowrap}
+.key i{width:14px;height:14px;border-radius:3px;display:inline-block}
+.camrow{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+/* chart */
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.chartnote{font-size:15px;margin-top:10px}
+.quiet{font-weight:600}
+.notes{background:var(--card);font-size:15px}
+.notes h2{font-size:22px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 40px}
+.cols h3{font-size:17px;margin:14px 0 2px}
+.small{font-size:13px;color:var(--mute)}
+@media(max-width:760px){.grid,.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.sign h3 small{display:none}.photo{border-radius:8px}}
+@media(prefers-reduced-motion:no-preference){.num{transition:color .4s}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap row">
+  <h1>Causeway Count</h1>
+  <div class="status" id="status">Loading the latest counts…</div>
+</div></header>
+
+<section class="band signs" aria-label="Latest counts"><div class="wrap grid" id="signs">
+  <div class="sign"><h3>Woodlands (Causeway)</h3><p>Loading…</p></div>
+  <div class="sign"><h3>Tuas (Second Link)</h3><p>Loading…</p></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>What the cameras see</h2>
+  <div class="tabs" id="camtabs" role="group" aria-label="Camera"></div>
+  <div class="tabs" role="group" aria-label="Photo">
+    <button id="mode-counted" aria-pressed="true">Counted photo</button>
+    <button id="mode-live" aria-pressed="false">Live now</button>
+  </div>
+  <div class="photo" id="photo"><img id="camimg" alt=""><svg id="overlay" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg><div class="msg" id="cammsg" hidden></div></div>
+  <div class="caption"><span id="camcap"></span><span><span class="key"><i style="background:var(--jb)"></i>To Johor</span><span class="key"><i style="background:var(--sg)"></i>To Singapore</span><span class="key">Outlines: lanes counted · boxes: vehicles found</span></span></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 id="charttitle">Today against a usual day</h2>
+  <div class="tabs" id="charttabs" role="group" aria-label="Crossing and direction"></div>
+  <div class="fig"><svg id="chart" role="img" aria-label="Vehicles counted today and the usual count for each half hour"></svg></div>
+  <p class="chartnote" id="chartnote"></p>
+</div></section>
+
+<section class="band notes"><div class="wrap">
+  <h2>How the numbers are made</h2>
+  <div class="cols">
+    <div>
+      <h3>What is counted</h3>
+      <p>About every 15 minutes, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the cars, vans, buses, lorries and motorbikes standing in the lanes outlined on each photo. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <h3>"Usual"</h3>
+      <p>Usual is the middle value for the same half hour on the same weekday over the last 8 weeks (or for that half hour on any day, while history builds up). "Busier" means at least 20% above usual, "much busier" 60% above.</p>
+    </div>
+    <div>
+      <h3>How far to trust it</h3>
+      <p>Cars, buses and lorries are counted well in daylight, less well at night and in heavy rain. Tightly packed motorbike queues are badly undercounted: each bike is only a few pixels, so look at the photo for those. Lanes and directions were set by hand from the camera views; the outlines on the photo show exactly what is counted.</p>
+      <h3>Johor side</h3>
+      <p>Malaysia's official highway cameras (including the Second Link) sit behind an "I'm not a robot" check, so they are not counted automatically. You can still view them yourself on the <a href="https://www.llm.gov.my/awam/cctv1">LLM CCTV page</a>. Singapore's cameras are also on <a href="https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/traffic_information/traffic-cameras/woodlands.html">OneMotoring</a>.</p>
+    </div>
+  </div>
+  <p class="small" id="credit">Contains information from Traffic Images, accessed from data.gov.sg, which is made available under the terms of the Singapore Open Data Licence version 1.0. Causeway Count is an independent personal project, not affiliated with LTA or any government agency.</p>
+</div></section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DIRS = [['sg_jb','To Johor Bahru','to-jb','↑'],['jb_sg','To Singapore','to-sg','↓']];
+const DCOL = {sg_jb:'var(--jb)', jb_sg:'var(--sg)'};
+const DNAME = {sg_jb:'to Johor', jb_sg:'to Singapore'};
+const fmtTime = new Intl.DateTimeFormat('en-SG',{timeZone:'Asia/Singapore',hour:'numeric',minute:'2-digit'});
+const fmtDay = new Intl.DateTimeFormat('en-SG',{timeZone:'Asia/Singapore',weekday:'long'});
+const SLOT = 30;
+let latest = null, usual = {}, recent = {}, cam = null, mode = 'counted', pick = 'woodlands.sg_jb';
+try { const s = JSON.parse(localStorage.getItem('cc') || '{}'); if (s.cam) cam = s.cam; if (s.pick) pick = s.pick; } catch (e) {}
+const save = () => { try { localStorage.setItem('cc', JSON.stringify({cam, pick})); } catch (e) {} };
+
+// Singapore wall-clock parts for a Date (SGT is UTC+8 all year)
+const sgt = d => { const t = new Date(d.getTime() + 8 * 3600e3); return {wd: (t.getUTCDay() + 6) % 7, min: t.getUTCHours() * 60 + t.getUTCMinutes(), day: t.toISOString().slice(0, 10)}; };
+const usualAt = (c, d, wd, slot) => { const u = (usual[c] || {})[d] || {};
+  const w = (u.week || {})[wd + '-' + slot]; if (w != null) return w; const a = (u.any || {})[String(slot)]; return a == null ? null : a; };
+const slotLabel = s => { const h = Math.floor(s * SLOT / 60), m = (s * SLOT) % 60; const ap = h < 12 ? 'am' : 'pm'; const h12 = h % 12 || 12; return h12 + (m ? ':' + String(m).padStart(2, '0') : '') + ap; };
+
+const LEVEL = {learning:['Still learning what is usual',''], usual:['About usual',''], busier:['Busier than usual','busier'],
+  'much busier':['Much busier than usual','much'], quieter:['Quieter than usual','quieter'], 'no photo':['No photo this time','']};
+
+function renderSigns() {
+  const cr = latest.crossings || {};
+  $('signs').innerHTML = Object.keys(cr).map(c => {
+    const x = cr[c];
+    return `<div class="sign"><h3>${esc(x.name)}<small>vehicles in view</small></h3>` + DIRS.map(([d, label, cls, ar]) => {
+      const v = x[d]; if (!v) return '';
+      const [lt, lc] = LEVEL[v.level] || [String(v.level), ''];
+      const us = v.usual == null ? '' : ` · usual ${Math.round(v.usual)} at ${esc(v.usual_basis || 'this time')}`;
+      const mix = `${v.car} car${v.car === 1 ? '' : 's'}, ${v.bus_lorry} bus/lorry, ${v.motorcycle} motorbike${v.motorcycle === 1 ? '' : 's'}`;
+      return `<div class="lane ${cls}"><span class="arrow" aria-hidden="true">${ar}</span>
+        <span class="dest">${label}<span class="mix">${esc(mix)}</span></span>
+        <span class="num">${Number(v.total)}</span>
+        <span class="pill ${lc}">${esc(lt)}${us}</span></div>`;
+    }).join('') + '</div>';
+  }).join('');
+}
+
+function renderStatus() {
+  const t = new Date(latest.updated), age = Math.round((Date.now() - t) / 60000);
+  const stale = age > 45 ? ` <span class="stale">${age} min old: the counter may be paused</span>` : '';
+  $('status').innerHTML = `Counted at <b>${esc(fmtTime.format(t))}</b> (${age < 1 ? 'just now' : age + ' min ago'}) · checks again in about 15 min${stale}`;
+}
+
+function camList() { return (latest && latest.cameras) || []; }
+function renderCamTabs() {
+  const cams = camList();
+  if (!cams.some(c => c.id === cam)) cam = cams.length ? cams[0].id : null;
+  $('camtabs').innerHTML = cams.map(c => `<button data-cam="${esc(c.id)}" aria-pressed="${c.id === cam}">${esc(c.name)}</button>`).join('');
+}
+const okImg = u => typeof u === 'string' && /^https:\/\/images\.data\.gov\.sg\//.test(u);
+
+async function renderPhoto() {
+  const c = camList().find(x => x.id === cam); if (!c) return;
+  const lanes = Object.entries(c.lanes || {}).map(([d, ps]) => ps.map(p =>
+    `<polygon points="${p.map(q => q.map(Number).join(',')).join(' ')}" fill="none" stroke="${DCOL[d]}" stroke-width="5" stroke-dasharray="18 10" opacity=".9"/>`).join('')).join('');
+  let url = c.image, when = c.taken, boxes = '';
+  $('cammsg').hidden = true;
+  if (mode === 'live') {
+    try {
+      const r = await fetch('https://api.data.gov.sg/v1/transport/traffic-images', {cache: 'no-store'});
+      const j = await r.json(); const it = j.items[0]; const lc = it.cameras.find(x => x.camera_id === cam);
+      if (lc) { url = lc.image; when = lc.timestamp; }
+    } catch (e) { $('cammsg').textContent = 'Live photo unavailable right now; showing the counted photo.'; $('cammsg').hidden = false; }
+  }
+  if (mode === 'counted' || url === c.image) {
+    boxes = (c.boxes || []).map(b => `<rect x="${+b[0]}" y="${+b[1]}" width="${+b[2] - +b[0]}" height="${+b[3] - +b[1]}" fill="none" stroke="${DCOL[b[5]] || '#fff'}" stroke-width="3"/>`).join('');
+  }
+  $('overlay').innerHTML = lanes + boxes;
+  if (okImg(url)) { $('camimg').src = url; $('camimg').alt = `Camera photo: ${c.name}`; }
+  const n = (c.boxes || []).length;
+  $('camcap').textContent = `${c.name} · photo taken ${when ? fmtTime.format(new Date(when)) : 'time unknown'}` +
+    (mode === 'counted' || url === c.image ? ` · ${n} vehicle${n === 1 ? '' : 's'} counted on this camera` : ' · live photo, not counted yet');
+}
+
+function renderChartTabs() {
+  const cr = (latest && latest.crossings) || {};
+  const opts = Object.keys(cr).flatMap(c => DIRS.map(([d]) => [c + '.' + d, `${cr[c].name.split(' (')[0]} ${DNAME[d]}`]));
+  if (!opts.some(o => o[0] === pick) && opts.length) pick = opts[0][0];
+  $('charttabs').innerHTML = opts.map(([k, l]) => `<button data-pick="${esc(k)}" aria-pressed="${k === pick}">${esc(l)}</button>`).join('');
+}
+
+const chart = $('chart');
+function drawChart() {
+  if (!latest) return;
+  const W = chart.clientWidth, H = chart.clientHeight; if (!W || !H) return;
+  const [c, d] = pick.split('.'); const now = sgt(new Date());
+  $('charttitle').textContent = `Today against a usual ${fmtDay.format(new Date())}`;
+  const us = Array.from({length: 48}, (_, s) => usualAt(c, d, now.wd, s));
+  const today = (recent[pick] || []).map(([t, v]) => { const p = sgt(new Date(t)); return p.day === now.day ? [p.min, +v] : null; }).filter(Boolean);
+  const vals = us.filter(v => v != null).concat(today.map(p => p[1]));
+  const maxV = Math.max(10, ...vals) * 1.12;
+  const narrow = W < 520, L = narrow ? 30 : 40, R = 12, T = 12, B = 28;
+  const x = m => L + (W - L - R) * m / 1440, y = v => T + (H - T - B) * (1 - v / maxV);
+  let g = '';
+  const step = maxV > 200 ? 50 : maxV > 80 ? 20 : 10;
+  for (let v = 0; v <= maxV; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${v}</text>`;
+  for (let h = 0; h <= 24; h += narrow ? 6 : 3) g += `<text x="${x(h * 60)}" y="${H - 8}" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}" font-size="12" fill="var(--mute)">${h === 0 || h === 24 ? '12am' : h === 12 ? '12pm' : (h % 12) + (h < 12 ? 'am' : 'pm')}</text>`;
+  const up = us.map((v, s) => v == null ? null : [s * SLOT + SLOT / 2, v]).filter(Boolean);
+  if (up.length) {
+    const path = up.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+    g += `<path d="${path}L${x(up[up.length - 1][0])},${y(0)}L${x(up[0][0])},${y(0)}Z" fill="var(--mute)" opacity=".14"/><path d="${path}" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 4"/>`;
+    g += `<text x="${x(up[0][0]) + 4}" y="${y(up[0][1]) - 6}" font-size="12" fill="var(--mute)">usual</text>`;
+  }
+  if (today.length) {
+    const col = DCOL[d];
+    g += `<path d="${today.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
+    const lp = today[today.length - 1];
+    g += `<circle cx="${x(lp[0])}" cy="${y(lp[1])}" r="5" fill="${col}"/><text x="${Math.min(x(lp[0]) + 8, W - 60)}" y="${y(lp[1]) - 8}" font-size="13" font-weight="600" fill="var(--ink)">${lp[1]} now</text>`;
+  }
+  g += `<line x1="${x(now.min)}" x2="${x(now.min)}" y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-width="1" opacity=".4"/>`;
+  chart.innerHTML = g;
+
+  // the usually-quietest half hour in the next 6 hours
+  const cur = Math.floor(now.min / SLOT); let best = null;
+  for (let i = 1; i <= 12; i++) { const s = (cur + i) % 48, wd = cur + i >= 48 ? (now.wd + 1) % 7 : now.wd, v = usualAt(c, d, wd, s); if (v != null && (!best || v < best[1])) best = [s, v]; }
+  const crn = latest.crossings[c];
+  $('chartnote').innerHTML = !up.length ? 'The usual line appears once a few days of counts have built up.'
+    : best ? `<span class="quiet">Usually quietest in the next 6 hours, ${esc(crn.name.split(' (')[0])} ${DNAME[d]}: around ${slotLabel(best[0])}</span> (about ${Math.round(best[1])} vehicles in view). Dashed grey line: usual; coloured line: today.`
+    : 'Dashed grey line: usual; coloured line: today.';
+}
+const ro = new ResizeObserver(drawChart); ro.observe(chart);
+
+async function load() {
+  try {
+    const bust = '?t=' + Math.floor(Date.now() / 60000);
+    const [a, b, r] = await Promise.all(['latest', 'usual', 'recent'].map(n => fetch(`data/${n}.json${bust}`).then(x => x.ok ? x.json() : {})));
+    if (!a || !a.crossings) throw new Error('no data yet');
+    latest = a; usual = b || {}; recent = r || {};
+    renderStatus(); renderSigns(); renderCamTabs(); renderChartTabs(); drawChart();
+    if (mode === 'counted') renderPhoto();
+  } catch (e) {
+    $('status').textContent = 'Counts are not available yet: the first count runs within 15 minutes of setup.';
+  }
+}
+
+$('camtabs').addEventListener('click', e => { const b = e.target.closest('button[data-cam]'); if (!b) return; cam = b.dataset.cam; save(); renderCamTabs(); renderPhoto(); });
+$('charttabs').addEventListener('click', e => { const b = e.target.closest('button[data-pick]'); if (!b) return; pick = b.dataset.pick; save(); renderChartTabs(); drawChart(); });
+const setMode = m => { mode = m; $('mode-counted').setAttribute('aria-pressed', m === 'counted'); $('mode-live').setAttribute('aria-pressed', m === 'live'); renderPhoto(); };
+$('mode-counted').addEventListener('click', () => setMode('counted'));
+$('mode-live').addEventListener('click', () => setMode('live'));
+$('camimg').addEventListener('error', () => { $('cammsg').textContent = 'This photo could not be loaded.'; $('cammsg').hidden = false; });
+
+load();
+setInterval(load, 60000);
+setInterval(() => { if (mode === 'live') renderPhoto(); if (latest) renderStatus(); }, 60000);
+}
+</script>
+</body>
+</html>

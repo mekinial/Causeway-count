@@ -1,0 +1,59 @@
+# Causeway Count
+
+Counts the vehicles on LTA's Woodlands and Tuas checkpoint traffic cameras, in both directions
+(Singapore → Johor Bahru and Johor Bahru → Singapore), about every 15 minutes, and compares each count
+with what is usual for that half hour of the week. Runs for free on GitHub Actions and GitHub Pages.
+
+**Website:** `https://<your-github-name>.github.io/causeway-count/` (once Pages is on, see below)
+
+## Setup (once)
+
+1. **Make the repository public:** Settings → General → Danger Zone → Change visibility → Public.
+   GitHub only gives free unlimited Actions minutes and free Pages hosting to public repositories.
+   Nothing private is in here: only public traffic data and code.
+2. **Turn on the website:** Settings → Pages → Build and deployment → Source: *Deploy from a branch*,
+   Branch: `main`, folder: `/docs` → Save. The link appears at the top of that page after a minute.
+3. **Start counting:** Actions tab → if asked, click *I understand my workflows, go ahead and enable them*.
+   Then open *Count vehicles* → *Run workflow* once. After that it runs by itself about every 15 minutes.
+4. **Fill in past weeks (optional, recommended):** Actions → *Fill in past weeks* → *Run workflow*
+   (default 28 days, takes about an hour). Then "busier / quieter than usual" works straight away.
+5. On your phone, open the website and use *Add to Home Screen*: it opens full-screen like an app.
+
+Optional: a free [data.gov.sg](https://data.gov.sg) API key, saved as a repository secret named
+`DATA_GOV_SG_API_KEY` (Settings → Secrets and variables → Actions), if the feed ever starts refusing requests.
+
+GitHub pauses scheduled runs in a repository with no activity for 60 days. The counter commits its counts,
+which normally counts as activity; if it ever pauses, re-enable it in the Actions tab.
+
+## How it works
+
+- `counter/count.py` downloads the latest photos from the
+  [data.gov.sg Traffic Images API](https://data.gov.sg/datasets/354/view) (cameras 2701, 2702, 4703, 4713),
+  counts vehicles inside the lane outlines in `counter/cameras.json`, and writes `docs/data/`:
+  `latest.json` (current counts, boxes for the photo overlay), `history/YYYY-MM.csv` (every count),
+  `usual.json` (median per half hour of the week over 8 weeks) and `recent.json` (last 36 hours).
+- Vehicle detection (`counter/detect.py`) runs two small ONNX models on tiles of each photo:
+  - `models/vehicles-visdrone-yolo11s.onnx`: cars, vans, buses, lorries. YOLO11s trained on VisDrone
+    (dense, small traffic seen from above) by EdgeFirst / Au-Zone Technologies,
+    [huggingface.co/EdgeFirst/visdrone-yolo11-det](https://huggingface.co/EdgeFirst/visdrone-yolo11-det), AGPL-3.0.
+  - `models/bikes-coco-yolo11s.onnx`: motorbikes and riders only. Ultralytics YOLO11s (COCO), exported to ONNX, AGPL-3.0.
+- Directions per lane were set from each camera's position, headlights vs tail-lights in night photos, and
+  left-hand traffic. The website draws the outlines on the photo so they can be checked.
+- `docs/index.html` is the website (plain HTML, no build step). Live photos load straight from data.gov.sg.
+
+Run locally: `pip install -r requirements.txt`, then `python counter/count.py` (count now),
+`python counter/count.py --at 2026-12-03T07:00 --dry` (test a past time).
+
+## Limits
+
+- Each number is vehicles **in view** at that moment, not vehicles per hour.
+- Tightly packed motorbike queues are heavily undercounted (each bike is a few pixels). Night and heavy rain lower all counts.
+- Malaysia's official highway cameras sit behind a reCAPTCHA, so the Johor side is not counted.
+
+## Credits and licence
+
+Contains information from Traffic Images accessed from data.gov.sg, which is made available under the
+terms of the [Singapore Open Data Licence version 1.0](https://data.gov.sg/open-data-licence).
+Independent personal project, not affiliated with LTA or any government agency.
+
+Code: AGPL-3.0 (same as the models it uses), see `LICENSE`.

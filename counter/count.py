@@ -1,0 +1,288 @@
+"""Causeway Count: one run = fetch the latest LTA checkpoint camera photos, count vehicles per direction,
+update the website's data files in docs/data/.
+
+Run:  python counter/count.py            (from the repo root)
+Env:  DATA_GOV_SG_API_KEY  optional free data.gov.sg key, sent if set (higher rate limits)
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import statistics
+import sys
+import time
+import urllib.request
+from collections import defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).parent))
+from detect import KINDS, MOTORCYCLE, RIDER, Detector, inside, merge, riders_to_motorcycles  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "docs" / "data"
+HIST = DATA / "history"
+SGT = ZoneInfo("Asia/Singapore")
+API = "https://api.data.gov.sg/v1/transport/traffic-images"
+MODELS = ROOT / "models"
+DIRS = ("sg_jb", "jb_sg")
+FIELDS = ["time", "crossing", "direction", "total", "car", "motorcycle", "bus_lorry"]
+SLOT_MIN = 30          # "usual" is worked out per 30-minute slot of the week
+USUAL_WEEKS = 8        # ...from the last 8 weeks of counts
+MIN_SAMPLES = 3
+
+
+def get(url: str, tries: int = 3, timeout: int = 30) -> bytes:
+    headers = {"User-Agent": "causeway-count/1.0 (+github actions)"}
+    if os.environ.get("DATA_GOV_SG_API_KEY"):
+        headers["x-api-key"] = os.environ["DATA_GOV_SG_API_KEY"]
+    last = None
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+                return r.read()
+        except Exception as e:  # network blips: retry with backoff
+            last = e
+            time.sleep(2 * (i + 1))
+    raise RuntimeError(f"could not fetch {url}: {last}")
+
+
+def polys(lane) -> list:
+    """A lane is one polygon [[x,y],...] or a list of polygons."""
+    return [lane] if isinstance(lane[0][0], (int, float)) else lane
+
+
+def kind_of(c: int) -> str:
+    return "" if c == RIDER else KINDS.get(c, "")
+
+
+def slot_key(t: datetime) -> str:
+    return f"{t.weekday()}-{(t.hour * 60 + t.minute) // SLOT_MIN}"
+
+
+def read_history(since: datetime) -> list[dict]:
+    rows = []
+    for f in sorted(HIST.glob("*.csv")):
+        # file name YYYY-MM; skip whole months before `since`
+        if f.stem < since.strftime("%Y-%m"):
+            continue
+        with f.open(newline="") as fh:
+            for r in csv.DictReader(fh):
+                t = datetime.fromisoformat(r["time"])
+                if t >= since:
+                    r["t"] = t
+                    rows.append(r)
+    return rows
+
+
+def build_usual(rows: list[dict]) -> dict:
+    """Median total per crossing/direction for each 30-min slot of the week, plus an any-day fallback per slot."""
+    week, anyday = defaultdict(list), defaultdict(list)
+    for r in rows:
+        tot = int(r["total"])
+        k = (r["crossing"], r["direction"])
+        week[k + (slot_key(r["t"]),)].append(tot)
+        anyday[k + (slot_key(r["t"]).split("-")[1],)].append(tot)
+    out: dict = {}
+    for (c, d, s), v in week.items():
+        if len(v) >= MIN_SAMPLES:
+            out.setdefault(c, {}).setdefault(d, {}).setdefault("week", {})[s] = round(statistics.median(v), 1)
+    for (c, d, s), v in anyday.items():
+        if len(v) >= MIN_SAMPLES:
+            out.setdefault(c, {}).setdefault(d, {}).setdefault("any", {})[s] = round(statistics.median(v), 1)
+    return out
+
+
+def usual_for(usual: dict, crossing: str, d: str, t: datetime):
+    u = usual.get(crossing, {}).get(d, {})
+    k = slot_key(t)
+    if k in u.get("week", {}):
+        return u["week"][k], "this time of week"
+    if k.split("-")[1] in u.get("any", {}):
+        return u["any"][k.split("-")[1]], "this time of day"
+    return None, None
+
+
+def level(total: int, usual) -> str:
+    if usual is None:
+        return "learning"
+    if usual < 3:  # near-empty roads: ratios are meaningless
+        return "busier" if total >= usual + 6 else "usual"
+    r = total / usual
+    return "much busier" if r >= 1.6 else "busier" if r >= 1.2 else "quieter" if r <= 0.75 else "usual"
+
+
+def load_detectors() -> list:
+    # cars, vans, buses, lorries: a model trained on VisDrone (dense, small traffic seen from above)
+    # motorbikes: the standard COCO model, which spots riders better; it is only trusted for bikes
+    return [Detector(str(MODELS / "vehicles-visdrone-yolo11s.onnx")),
+            Detector(str(MODELS / "bikes-coco-yolo11s.onnx"), kinds={RIDER, MOTORCYCLE},
+                     scales=((320, 0.25), (640, 0.3)))]
+
+
+def count_at(dets: list, cfg: dict, at: datetime | None):
+    """Count the photos the feed has for time `at` (None = now). Returns (time, totals, cameras) or None."""
+    q = f"?date_time={at.strftime('%Y-%m-%dT%H:%M:%S')}" if at else ""
+    try:
+        item = json.loads(get(API + q))["items"][0]
+    except Exception as e:
+        print(f"::warning::camera feed unavailable for {at or 'now'}: {e}")
+        return None
+    by_id = {c["camera_id"]: c for c in item["cameras"]}
+    when = at or datetime.now(SGT).replace(microsecond=0)
+    totals = {c: {d: {"total": 0, "car": 0, "motorcycle": 0, "bus_lorry": 0, "cams": 0} for d in DIRS}
+              for c in cfg["crossings"]}
+    cams_out = []
+    for cam in cfg["cameras"]:
+        src = by_id.get(cam["id"])
+        if not src:
+            print(f"::warning::camera {cam['id']} missing from the feed at {when:%H:%M}")
+            continue
+        try:
+            img = Image.open(io.BytesIO(get(src["image"]))).convert("RGB")
+        except Exception as e:
+            print(f"::warning::camera {cam['id']} photo failed: {e}")
+            continue
+        if img.size != (1920, 1080):
+            img = img.resize((1920, 1080))
+        lanes = {d: polys(cam["lanes"][d]) for d in DIRS if d in cam["lanes"]}
+        pts = [p for ps in lanes.values() for poly in ps for p in poly]
+        roi = (max(0, min(p[0] for p in pts) - 16), max(0, min(p[1] for p in pts) - 16),
+               min(1920, max(p[0] for p in pts) + 16), min(1080, max(p[1] for p in pts) + 16))
+        boxes, scores, classes = merge([d.raw(img, roi) for d in dets])
+        keep, classes = riders_to_motorcycles(boxes, classes)
+        out_boxes = []
+        for b, c in zip(boxes[keep], classes[keep]):
+            k = kind_of(int(c))
+            if not k:
+                continue
+            px, py = (b[0] + b[2]) / 2, b[3]
+            for d, ps in lanes.items():
+                if any(inside(px, py, poly) for poly in ps):
+                    t = totals[cam["crossing"]][d]
+                    t[k] += 1
+                    t["total"] += 1
+                    out_boxes.append([int(b[0]), int(b[1]), int(b[2]), int(b[3]), k, d])
+                    break
+        for d in lanes:
+            totals[cam["crossing"]][d]["cams"] += 1
+        cams_out.append({"id": cam["id"], "crossing": cam["crossing"], "name": cam["name"],
+                         "image": src["image"], "taken": src.get("timestamp", item.get("timestamp")),
+                         "lanes": lanes, "boxes": out_boxes})
+    if not cams_out:
+        print(f"::warning::no camera photos could be read for {when}")
+        return None
+    return when, totals, cams_out
+
+
+def history_rows(when: datetime, totals: dict) -> list[list]:
+    return [[when.isoformat(), c, d, t["total"], t["car"], t["motorcycle"], t["bus_lorry"]]
+            for c, dd in totals.items() for d, t in dd.items() if t["cams"]]
+
+
+def append_history(rows: list[list]) -> None:
+    """Add rows to docs/data/history/YYYY-MM.csv, keeping each file sorted with one row per time/crossing/direction."""
+    HIST.mkdir(parents=True, exist_ok=True)
+    by_month = defaultdict(list)
+    for r in rows:
+        by_month[r[0][:7]].append([str(x) for x in r])
+    for month, new in by_month.items():
+        f = HIST / f"{month}.csv"
+        old = []
+        if f.exists():
+            with f.open(newline="") as fh:
+                old = list(csv.reader(fh))[1:]
+        merged = {(r[0], r[1], r[2]): r for r in old + new}
+        with f.open("w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(FIELDS)
+            w.writerows(sorted(merged.values()))
+
+
+def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = None) -> dict:
+    """Rebuild usual.json and recent.json from history; with fresh counts, also write latest.json."""
+    cfg = json.loads((ROOT / "counter" / "cameras.json").read_text())
+    rows = read_history(now - timedelta(weeks=USUAL_WEEKS))
+    usual = build_usual([r for r in rows if r["t"] < now - timedelta(minutes=5)])
+    (DATA / "usual.json").write_text(json.dumps(usual, separators=(",", ":")))
+    recent = defaultdict(list)
+    for r in rows:
+        if now - timedelta(hours=36) <= r["t"] <= now:
+            recent[f"{r['crossing']}.{r['direction']}"].append([r["time"], int(r["total"])])
+    (DATA / "recent.json").write_text(json.dumps(recent, separators=(",", ":")))
+    if totals is None:
+        return {}
+    cross_out = {}
+    for c, dd in totals.items():
+        cross_out[c] = {"name": cfg["crossings"][c]["name"]}
+        for d, t in dd.items():
+            u, basis = usual_for(usual, c, d, now)
+            cross_out[c][d] = {k: t[k] for k in ("total", "car", "motorcycle", "bus_lorry")} | {
+                "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo"}
+    latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out}
+    (DATA / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
+    return cross_out
+
+
+def main(argv: list[str]) -> int:
+    """
+    count.py                                 count now; update history and the website data
+    count.py --at 2026-12-03T07:00 [--dry]   count the photos from that time (Singapore time)
+    count.py --backfill FROM TO --out F      count every 30 min from FROM to TO, write rows to F (CSV)
+    count.py --merge F [F ...]               add backfilled rows to history and rebuild the website data
+    """
+    cfg = json.loads((ROOT / "counter" / "cameras.json").read_text())
+
+    def arg(k, n=1):
+        return argv[argv.index(k) + n] if k in argv else None
+
+    def parse(s):
+        return datetime.fromisoformat(s).replace(tzinfo=SGT)
+
+    if "--merge" in argv:
+        rows = []
+        for f in argv[argv.index("--merge") + 1:]:
+            with open(f, newline="") as fh:
+                rows += [r for r in csv.reader(fh) if r and r[0] != "time"]
+        append_history(rows)
+        refresh(datetime.now(SGT).replace(microsecond=0))
+        print(f"merged {len(rows)} rows")
+        return 0
+
+    dets = load_detectors()
+    if "--backfill" in argv:
+        t, end, out = parse(arg("--backfill")), parse(arg("--backfill", 2)), arg("--out")
+        with open(out, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(FIELDS)
+            while t <= end:
+                res = count_at(dets, cfg, t)
+                if res:
+                    w.writerows(history_rows(res[0], res[1]))
+                    fh.flush()
+                    print(t.isoformat(), {c: {d: v["total"] for d, v in dd.items()} for c, dd in res[1].items()})
+                t += timedelta(minutes=SLOT_MIN)
+        return 0
+
+    at = parse(arg("--at")) if "--at" in argv else None
+    res = count_at(dets, cfg, at)
+    if not res:
+        return 0  # feed down: change nothing, try again next run
+    when, totals, cams_out = res
+    summary = json.dumps({c: {d: v["total"] for d, v in dd.items()} for c, dd in totals.items()})
+    if "--dry" in argv:
+        print("dry", when.isoformat(), summary)
+        return 0
+    append_history(history_rows(when, totals))
+    refresh(when, totals, cams_out)
+    print("ok", when.isoformat(), summary)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
