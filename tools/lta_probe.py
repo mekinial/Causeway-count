@@ -20,6 +20,7 @@ def km(a, b):
 
 k = os.environ.get("LTA_DATAMALL_KEY", "")
 print(f"key present: {bool(k)}, length {len(k)}, has spaces/newlines at the ends: {k != k.strip()}")
+print(f"ends with '=': {k.strip().endswith('=')}, only letters and digits: {k.strip().isalnum()}")
 os.environ["LTA_DATAMALL_KEY"] = k.strip()
 print("== Estimated travel times (rows that end at a checkpoint, and every BKE/AYE row)")
 for r in all_rows("EstTravelTimes"):
