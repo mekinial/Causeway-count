@@ -29,7 +29,8 @@ which normally counts as activity; if it ever pauses, re-enable it in the Action
 
 - `counter/count.py` downloads the latest photos from the
   [data.gov.sg Traffic Images API](https://data.gov.sg/datasets/354/view) (cameras 2701, 2702, 4703, 4713),
-  counts vehicles inside the lane outlines in `counter/cameras.json`, and writes `docs/data/`:
+  counts vehicles inside the lane outlines in `counter/cameras.json` in three groups (cars and vans; heavy vehicles
+  and buses; motorbikes), and writes `docs/data/`:
   `latest.json` (current counts, boxes for the photo overlay), `history/YYYY-MM.csv` (every count),
   `usual.json` (median per half hour of the week over 8 weeks) and `recent.json` (last 36 hours).
 - Vehicle detection (`counter/detect.py`) runs two small ONNX models on tiles of each photo:
@@ -47,6 +48,9 @@ Run locally: `pip install -r requirements.txt`, then `python counter/count.py` (
 ## Limits
 
 - Each number is vehicles **in view** at that moment, not vehicles per hour.
+- *Time to clear* per type is a rough guide: vehicles of that type in view ÷ a guessed clearing rate
+  (`clear_per_min` in `counter/cameras.json`; no official per-type figures are published). Edit those numbers to tune it.
+  When a count reaches the busiest tenth of the last 8 weeks, the queue probably runs past the camera and the site shows "+".
 - Tightly packed motorbike queues are heavily undercounted (each bike is a few pixels). Night and heavy rain lower all counts.
 - Malaysia's official highway cameras sit behind a reCAPTCHA, so the Johor side is not counted.
 

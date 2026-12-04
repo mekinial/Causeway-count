@@ -35,6 +35,8 @@ FIELDS = ["time", "crossing", "direction", "total", "car", "motorcycle", "bus_lo
 SLOT_MIN = 30          # "usual" is worked out per 30-minute slot of the week
 USUAL_WEEKS = 8        # ...from the last 8 weeks of counts
 MIN_SAMPLES = 3
+KIND_KEYS = ("car", "bus_lorry", "motorcycle")   # cars/vans · heavy vehicles & buses · motorbikes
+FULL_PCT = 0.9         # a count at or above the 90th percentile of the last 8 weeks = the queue may run past the cameras
 
 
 def get(url: str, tries: int = 3, timeout: int = 30) -> bytes:
@@ -81,25 +83,30 @@ def read_history(since: datetime) -> list[dict]:
 
 
 def build_usual(rows: list[dict]) -> dict:
-    """Median total per crossing/direction for each 30-min slot of the week, plus an any-day fallback per slot."""
-    week, anyday = defaultdict(list), defaultdict(list)
+    """For each crossing/direction and each of total/car/bus_lorry/motorcycle: the median count per 30-min slot of
+    the week ("week"), with an any-day fallback per slot ("any"). Also "full": the 90th percentile of totals."""
+    week, anyday, totals = defaultdict(list), defaultdict(list), defaultdict(list)
     for r in rows:
-        tot = int(r["total"])
-        k = (r["crossing"], r["direction"])
-        week[k + (slot_key(r["t"]),)].append(tot)
-        anyday[k + (slot_key(r["t"]).split("-")[1],)].append(tot)
+        slot = slot_key(r["t"])
+        totals[(r["crossing"], r["direction"])].append(int(r["total"]))
+        for kind in ("total",) + KIND_KEYS:
+            k = (r["crossing"], r["direction"], kind)
+            week[k + (slot,)].append(int(r[kind]))
+            anyday[k + (slot.split("-")[1],)].append(int(r[kind]))
     out: dict = {}
-    for (c, d, s), v in week.items():
-        if len(v) >= MIN_SAMPLES:
-            out.setdefault(c, {}).setdefault(d, {}).setdefault("week", {})[s] = round(statistics.median(v), 1)
-    for (c, d, s), v in anyday.items():
-        if len(v) >= MIN_SAMPLES:
-            out.setdefault(c, {}).setdefault(d, {}).setdefault("any", {})[s] = round(statistics.median(v), 1)
+    for src, name in ((week, "week"), (anyday, "any")):
+        for (c, d, kind, s), v in src.items():
+            if len(v) >= MIN_SAMPLES:
+                out.setdefault(c, {}).setdefault(d, {}).setdefault(kind, {}).setdefault(name, {})[s] = \
+                    round(statistics.median(v), 1)
+    for (c, d), v in totals.items():
+        if len(v) >= 50:
+            out.setdefault(c, {}).setdefault(d, {})["full"] = sorted(v)[int(FULL_PCT * (len(v) - 1))]
     return out
 
 
-def usual_for(usual: dict, crossing: str, d: str, t: datetime):
-    u = usual.get(crossing, {}).get(d, {})
+def usual_for(usual: dict, crossing: str, d: str, t: datetime, kind: str = "total"):
+    u = usual.get(crossing, {}).get(d, {}).get(kind, {})
     k = slot_key(t)
     if k in u.get("week", {}):
         return u["week"][k], "this time of week"
@@ -115,6 +122,13 @@ def level(total: int, usual) -> str:
         return "busier" if total >= usual + 6 else "usual"
     r = total / usual
     return "much busier" if r >= 1.6 else "busier" if r >= 1.2 else "quieter" if r <= 0.75 else "usual"
+
+
+def minutes_to_clear(n: int, rate) -> int | None:
+    """Rough guide: vehicles of one type in view / how many of that type the checkpoint clears per minute."""
+    if not rate:
+        return None
+    return round(n / rate)
 
 
 def load_detectors() -> list:
@@ -216,17 +230,27 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
     recent = defaultdict(list)
     for r in rows:
         if now - timedelta(hours=36) <= r["t"] <= now:
-            recent[f"{r['crossing']}.{r['direction']}"].append([r["time"], int(r["total"])])
+            recent[f"{r['crossing']}.{r['direction']}"].append(
+                [r["time"], int(r["total"])] + [int(r[k]) for k in KIND_KEYS])
     (DATA / "recent.json").write_text(json.dumps(recent, separators=(",", ":")))
     if totals is None:
         return {}
     cross_out = {}
     for c, dd in totals.items():
         cross_out[c] = {"name": cfg["crossings"][c]["name"]}
+        rates = cfg.get("clear_per_min", {}).get(c, {})
         for d, t in dd.items():
             u, basis = usual_for(usual, c, d, now)
-            cross_out[c][d] = {k: t[k] for k in ("total", "car", "motorcycle", "bus_lorry")} | {
-                "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo"}
+            full = usual.get(c, {}).get(d, {}).get("full")
+            beyond = bool(t["cams"] and full and t["total"] >= full)
+            kinds = {}
+            for k in KIND_KEYS:
+                ku, _ = usual_for(usual, c, d, now, k)
+                kinds[k] = {"n": t[k], "usual": ku, "level": level(t[k], ku) if t["cams"] else "no photo",
+                            "minutes": minutes_to_clear(t[k], rates.get(k)) if t["cams"] else None}
+            cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {
+                "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo",
+                "beyond_camera": beyond, "kinds": kinds}
     latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out}
     (DATA / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
     return cross_out

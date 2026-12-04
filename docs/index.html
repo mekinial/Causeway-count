@@ -56,6 +56,18 @@ a{color:inherit}
 .pill{grid-column:2 / 4;justify-self:start;font-size:14px;font-weight:600;border-radius:999px;padding:3px 12px;background:rgba(255,255,255,.14)}
 .pill.busier{background:var(--yellow);color:#111}.pill.much{background:var(--red);color:#111}
 .pill.quieter{background:#fff;color:var(--sign2)}
+.kinds{grid-column:1 / 4;display:grid;gap:2px;margin-top:6px}
+.kind{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 10px;align-items:center;padding:8px 0;border-top:1px dashed rgba(255,255,255,.22)}
+.kind .ic{font-size:20px;line-height:1;text-align:center}
+.kind .kl{font-weight:600;font-size:16px;line-height:1.25}
+.kind .kt{display:block;font-weight:400;font-size:14px;opacity:.92}
+.kind .kt b{font-weight:800}
+.kind .kn{font-size:26px;font-weight:800;text-align:right;line-height:1}
+.kind .kn small{display:block;font-size:12px;font-weight:400;opacity:.8}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:4px;background:rgba(255,255,255,.14);vertical-align:1px}
+.tag.busier{background:var(--yellow);color:#111}.tag.much{background:var(--red);color:#111}.tag.quieter{background:#fff;color:var(--sign2)}
+.beyond{grid-column:1 / 4;font-size:14px;font-weight:600;background:var(--yellow);color:#111;border-radius:8px;padding:4px 10px;margin-top:6px}
+.rough{font-size:13px;opacity:.85;margin:10px 0 0}
 /* cameras */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
@@ -108,6 +120,7 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2 id="charttitle">Today against a usual day</h2>
   <div class="tabs" id="charttabs" role="group" aria-label="Crossing and direction"></div>
+  <div class="tabs" id="kindtabs" role="group" aria-label="Vehicle type"></div>
   <div class="fig"><svg id="chart" role="img" aria-label="Vehicles counted today and the usual count for each half hour"></svg></div>
   <p class="chartnote" id="chartnote"></p>
 </div></section>
@@ -117,7 +130,9 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
   <div class="cols">
     <div>
       <h3>What is counted</h3>
-      <p>Every 5 minutes, when LTA posts new photos, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the cars, vans, buses, lorries and motorbikes standing in the lanes outlined on each photo. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <p>Every 5 minutes, when LTA posts new photos, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the vehicles in the lanes outlined on each photo, in three groups: cars (and vans), heavy vehicles and buses, and motorbikes. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <h3>Time to clear (rough guide)</h3>
+      <p>Each type's time is the number of that type in view divided by a guessed clearing rate: cars 25 a minute at Woodlands and 12 at Tuas, heavy vehicles and buses 4 and 6, motorbikes 40 and 15. No official per-type figures are published, so treat the minutes as a rough guide, not a promise. The cameras only see the last few hundred metres; when the count is as high as the busiest tenth of the last 8 weeks, the queue probably runs past the camera and the real wait is longer than shown ("+").</p>
       <h3>"Usual"</h3>
       <p>Usual is the middle value for the same half hour on the same weekday over the last 8 weeks (or for that half hour on any day, while history builds up). "Busier" means at least 20% above usual, "much busier" 60% above.</p>
     </div>
@@ -141,13 +156,15 @@ const DNAME = {sg_jb:'to Johor', jb_sg:'to Singapore'};
 const fmtTime = new Intl.DateTimeFormat('en-SG',{timeZone:'Asia/Singapore',hour:'numeric',minute:'2-digit'});
 const fmtDay = new Intl.DateTimeFormat('en-SG',{timeZone:'Asia/Singapore',weekday:'long'});
 const SLOT = 30;
-let latest = null, usual = {}, recent = {}, cam = null, mode = 'counted', pick = 'woodlands.sg_jb';
-try { const s = JSON.parse(localStorage.getItem('cc') || '{}'); if (s.cam) cam = s.cam; if (s.pick) pick = s.pick; } catch (e) {}
-const save = () => { try { localStorage.setItem('cc', JSON.stringify({cam, pick})); } catch (e) {} };
+const KINDS = [['car','🚗','Cars'],['bus_lorry','🚛','Heavy vehicles & buses'],['motorcycle','🏍️','Motorbikes']];
+const CHARTKINDS = [['total','All vehicles',1],['car','Cars',2],['bus_lorry','Heavy & buses',3],['motorcycle','Motorbikes',4]];
+let latest = null, usual = {}, recent = {}, cam = null, mode = 'counted', pick = 'woodlands.sg_jb', kpick = 'total';
+try { const s = JSON.parse(localStorage.getItem('cc') || '{}'); if (s.cam) cam = s.cam; if (s.pick) pick = s.pick; if (s.kpick) kpick = s.kpick; } catch (e) {}
+const save = () => { try { localStorage.setItem('cc', JSON.stringify({cam, pick, kpick})); } catch (e) {} };
 
 // Singapore wall-clock parts for a Date (SGT is UTC+8 all year)
 const sgt = d => { const t = new Date(d.getTime() + 8 * 3600e3); return {wd: (t.getUTCDay() + 6) % 7, min: t.getUTCHours() * 60 + t.getUTCMinutes(), day: t.toISOString().slice(0, 10)}; };
-const usualAt = (c, d, wd, slot) => { const u = (usual[c] || {})[d] || {};
+const usualAt = (c, d, wd, slot, k = 'total') => { const u = (((usual[c] || {})[d] || {})[k]) || {};
   const w = (u.week || {})[wd + '-' + slot]; if (w != null) return w; const a = (u.any || {})[String(slot)]; return a == null ? null : a; };
 const slotLabel = s => { const h = Math.floor(s * SLOT / 60), m = (s * SLOT) % 60; const ap = h < 12 ? 'am' : 'pm'; const h12 = h % 12 || 12; return h12 + (m ? ':' + String(m).padStart(2, '0') : '') + ap; };
 
@@ -158,16 +175,28 @@ function renderSigns() {
   const cr = latest.crossings || {};
   $('signs').innerHTML = Object.keys(cr).map(c => {
     const x = cr[c];
-    return `<div class="sign"><h3>${esc(x.name)}<small>vehicles in view</small></h3>` + DIRS.map(([d, label, cls, ar]) => {
+    return `<div class="sign"><h3>${esc(x.name)}<small>count · time to clear</small></h3>` + DIRS.map(([d, label, cls, ar]) => {
       const v = x[d]; if (!v) return '';
       const [lt, lc] = LEVEL[v.level] || [String(v.level), ''];
       const us = v.usual == null ? '' : ` · usual ${Math.round(v.usual)} at ${esc(v.usual_basis || 'this time')}`;
-      const mix = `${v.car} car${v.car === 1 ? '' : 's'}, ${v.bus_lorry} bus/lorry, ${v.motorcycle} motorbike${v.motorcycle === 1 ? '' : 's'}`;
+      const plus = v.beyond_camera ? '+' : '';
+      const kinds = KINDS.map(([k, ic, kl]) => {
+        const kv = (v.kinds || {})[k]; if (!kv) return '';
+        const [klt, klc] = LEVEL[kv.level] || ['', ''];
+        const mins = kv.minutes == null ? '' : kv.minutes < 1 ? (plus ? 'about <b>1+ min</b>' : 'under 1 min') : `about <b>${Number(kv.minutes)}${plus} min</b>`;
+        const tag = ['busier', 'much busier', 'quieter'].includes(kv.level) ? `<span class="tag ${klc}">${esc(klt.replace(' than usual', ''))}</span>` : '';
+        const ku = kv.usual == null ? '' : ` · usual ${Math.round(kv.usual)}`;
+        return `<div class="kind"><span class="ic" aria-hidden="true">${ic}</span>
+          <span class="kl">${esc(kl)}${tag}<span class="kt">${mins ? mins + ' to clear' : ''}${ku}</span></span>
+          <span class="kn">${Number(kv.n)}<small>in view</small></span></div>`;
+      }).join('');
       return `<div class="lane ${cls}"><span class="arrow" aria-hidden="true">${ar}</span>
-        <span class="dest">${label}<span class="mix">${esc(mix)}</span></span>
+        <span class="dest">${label}<span class="mix">all vehicles in view</span></span>
         <span class="num">${Number(v.total)}</span>
-        <span class="pill ${lc}">${esc(lt)}${us}</span></div>`;
-    }).join('') + '</div>';
+        <span class="pill ${lc}">${esc(lt)}${us}</span>
+        ${v.beyond_camera ? '<span class="beyond">Queue probably runs past the camera: expect longer than shown</span>' : ''}
+        <div class="kinds">${kinds}</div></div>`;
+    }).join('') + '<p class="rough">Minutes are a rough guide from guessed clearing rates (see “How the numbers are made”).</p></div>';
   }).join('');
 }
 
@@ -213,6 +242,8 @@ function renderChartTabs() {
   const opts = Object.keys(cr).flatMap(c => DIRS.map(([d]) => [c + '.' + d, `${cr[c].name.split(' (')[0]} ${DNAME[d]}`]));
   if (!opts.some(o => o[0] === pick) && opts.length) pick = opts[0][0];
   $('charttabs').innerHTML = opts.map(([k, l]) => `<button data-pick="${esc(k)}" aria-pressed="${k === pick}">${esc(l)}</button>`).join('');
+  if (!CHARTKINDS.some(k => k[0] === kpick)) kpick = 'total';
+  $('kindtabs').innerHTML = CHARTKINDS.map(([k, l]) => `<button data-kind="${k}" aria-pressed="${k === kpick}">${esc(l)}</button>`).join('');
 }
 
 const chart = $('chart');
@@ -221,8 +252,9 @@ function drawChart() {
   const W = chart.clientWidth, H = chart.clientHeight; if (!W || !H) return;
   const [c, d] = pick.split('.'); const now = sgt(new Date());
   $('charttitle').textContent = `Today against a usual ${fmtDay.format(new Date())}`;
-  const us = Array.from({length: 48}, (_, s) => usualAt(c, d, now.wd, s));
-  const today = (recent[pick] || []).map(([t, v]) => { const p = sgt(new Date(t)); return p.day === now.day ? [p.min, +v] : null; }).filter(Boolean);
+  const ki = (CHARTKINDS.find(k => k[0] === kpick) || CHARTKINDS[0])[2];
+  const us = Array.from({length: 48}, (_, s) => usualAt(c, d, now.wd, s, kpick));
+  const today = (recent[pick] || []).map(r => { const p = sgt(new Date(r[0])); return p.day === now.day && r[ki] != null ? [p.min, +r[ki]] : null; }).filter(Boolean);
   const vals = us.filter(v => v != null).concat(today.map(p => p[1]));
   const maxV = Math.max(10, ...vals) * 1.12;
   const narrow = W < 520, L = narrow ? 30 : 40, R = 12, T = 12, B = 28;
@@ -239,7 +271,7 @@ function drawChart() {
   }
   if (today.length) {
     const col = DCOL[d];
-    g += `<path d="${today.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
+    g += `<path d="${today.map((p, i) => `${i && p[0] - today[i - 1][0] <= 40 ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round"/>`;
     const lp = today[today.length - 1];
     g += `<circle cx="${x(lp[0])}" cy="${y(lp[1])}" r="5" fill="${col}"/><text x="${Math.min(x(lp[0]) + 8, W - 60)}" y="${y(lp[1]) - 8}" font-size="13" font-weight="600" fill="var(--ink)">${lp[1]} now</text>`;
   }
@@ -248,10 +280,10 @@ function drawChart() {
 
   // the usually-quietest half hour in the next 6 hours
   const cur = Math.floor(now.min / SLOT); let best = null;
-  for (let i = 1; i <= 12; i++) { const s = (cur + i) % 48, wd = cur + i >= 48 ? (now.wd + 1) % 7 : now.wd, v = usualAt(c, d, wd, s); if (v != null && (!best || v < best[1])) best = [s, v]; }
+  for (let i = 1; i <= 12; i++) { const s = (cur + i) % 48, wd = cur + i >= 48 ? (now.wd + 1) % 7 : now.wd, v = usualAt(c, d, wd, s, kpick); if (v != null && (!best || v < best[1])) best = [s, v]; }
   const crn = latest.crossings[c];
   $('chartnote').innerHTML = !up.length ? 'The usual line appears once a few days of counts have built up.'
-    : best ? `<span class="quiet">Usually quietest in the next 6 hours, ${esc(crn.name.split(' (')[0])} ${DNAME[d]}: around ${slotLabel(best[0])}</span> (about ${Math.round(best[1])} vehicles in view). Dashed grey line: usual; coloured line: today.`
+    : best ? `<span class="quiet">Usually quietest in the next 6 hours, ${esc(crn.name.split(' (')[0])} ${DNAME[d]}: around ${slotLabel(best[0])}</span> (about ${Math.round(best[1])} ${kpick === 'total' ? 'vehicles' : esc((CHARTKINDS.find(k => k[0] === kpick) || [])[1] || '').toLowerCase()} in view). Dashed grey line: usual; coloured line: today.`
     : 'Dashed grey line: usual; coloured line: today.';
 }
 const ro = new ResizeObserver(drawChart); ro.observe(chart);
@@ -270,6 +302,7 @@ async function load() {
 }
 
 $('camtabs').addEventListener('click', e => { const b = e.target.closest('button[data-cam]'); if (!b) return; cam = b.dataset.cam; save(); renderCamTabs(); renderPhoto(); });
+$('kindtabs').addEventListener('click', e => { const b = e.target.closest('button[data-kind]'); if (!b) return; kpick = b.dataset.kind; save(); renderChartTabs(); drawChart(); });
 $('charttabs').addEventListener('click', e => { const b = e.target.closest('button[data-pick]'); if (!b) return; pick = b.dataset.pick; save(); renderChartTabs(); drawChart(); });
 const setMode = m => { mode = m; $('mode-counted').setAttribute('aria-pressed', m === 'counted'); $('mode-live').setAttribute('aria-pressed', m === 'live'); renderPhoto(); };
 $('mode-counted').addEventListener('click', () => setMode('counted'));
