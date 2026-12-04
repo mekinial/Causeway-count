@@ -67,6 +67,10 @@ a{color:inherit}
 .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:4px;background:rgba(255,255,255,.14);vertical-align:1px}
 .tag.busier{background:var(--yellow);color:#111}.tag.much{background:var(--red);color:#111}.tag.quieter{background:#fff;color:var(--sign2)}
 .tag.big{font-size:15px;padding:3px 12px;margin:0}
+.road{grid-column:1 / 4;font-size:14px;line-height:1.4;background:rgba(255,255,255,.1);border-radius:8px;padding:6px 10px;margin-top:8px}
+.road b{font-weight:800}
+.vms{background:#111;color:#ffb400;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.04em;border:3px solid #444;border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:15px}
+.vms small{display:block;color:#bbb;font-family:Overpass,system-ui,sans-serif;font-weight:400;letter-spacing:0;font-size:12px;margin-top:4px}
 .beyond{grid-column:1 / 4;font-size:14px;font-weight:600;background:var(--yellow);color:#111;border-radius:8px;padding:4px 10px;margin-top:6px}
 .rough{font-size:13px;opacity:.85;margin:10px 0 0}
 /* cameras */
@@ -102,7 +106,7 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
   <div class="status" id="status">Loading the latest counts…</div>
 </div></header>
 
-<section class="band signs" aria-label="Latest counts"><div class="wrap grid" id="signs">
+<section class="band signs" aria-label="Latest counts"><div class="wrap" id="vms"></div><div class="wrap grid" id="signs">
   <div class="sign"><h3>Woodlands (Causeway)</h3><p>Loading…</p></div>
   <div class="sign"><h3>Tuas (Second Link)</h3><p>Loading…</p></div>
 </div></section>
@@ -132,6 +136,8 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
     <div>
       <h3>What is counted</h3>
       <p>Every 5 minutes, when LTA posts new photos, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the vehicles still waiting to clear a checkpoint in the lanes outlined on each photo: cars (and vans), and heavy vehicles and buses. Vehicles that have already cleared Singapore are left out. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <h3>Beyond the cameras</h3>
+      <p>For traffic heading to Johor, LTA's live road speeds show how much of the roads leading to each checkpoint (BKE and Woodlands Centre Road; AYE and Tuas West Road) is crawling, and LTA's expressway times show the last stretch to the checkpoint. These reach further back than the cameras. LTA overhead signs that mention a checkpoint are shown word for word at the top. Johor-side roads are not covered.</p>
       <h3>Motorbike queue</h3>
       <p>Packed motorbike queues can't be counted bike by bike: each bike is a few pixels. Instead a crowd-counting model (DM-Count, the kind used to count people in packed crowds) reads how many riders fill the outlined lanes, and that reading is placed against its own last 8 weeks for the same crossing and direction: <b>Light</b> (below the middle), <b>Moderate</b>, <b>Heavy</b> (busiest quarter) or <b>Packed</b> (busiest tenth). It reads low at dawn and night, when only headlights show, so it is a level, not a number.</p>
       <h3>Time to clear (rough guide)</h3>
@@ -146,7 +152,7 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
       <p>Malaysia's official highway cameras (including the Second Link) sit behind an "I'm not a robot" check, so they are not counted automatically. You can still view them yourself on the <a href="https://www.llm.gov.my/awam/cctv1">LLM CCTV page</a>. Singapore's cameras are also on <a href="https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/traffic_information/traffic-cameras/woodlands.html">OneMotoring</a>.</p>
     </div>
   </div>
-  <p class="small" id="credit">Contains information from Traffic Images, accessed from data.gov.sg, which is made available under the terms of the Singapore Open Data Licence version 1.0. Causeway Count is an independent personal project, not affiliated with LTA or any government agency.</p>
+  <p class="small" id="credit">Contains information from Traffic Images, accessed from data.gov.sg, and from Traffic Speed Bands, Estimated Travel Times and VMS/EMAS, accessed from LTA DataMall, which are made available under the terms of the <a href="https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html">Singapore Open Data Licence version 1.0</a>. Causeway Count is an independent personal project, not affiliated with LTA or any government agency.</p>
 </div></section>
 
 <script>
@@ -206,9 +212,27 @@ function renderSigns() {
         <span class="num">${Number(v.total)}</span>
         <span class="pill ${lc}">${esc(lt)}${us}</span>
         ${v.beyond_camera ? '<span class="beyond">Queue probably runs past the camera: expect longer than shown</span>' : ''}
+        ${roadLine(v.road)}
         <div class="kinds">${kinds}</div></div>`;
     }).join('') + '<p class="rough">Minutes are a rough guide from guessed clearing rates (see “How the numbers are made”).</p></div>';
   }).join('');
+}
+
+// Singapore's own road data beyond the cameras (LTA DataMall): crawling km on the roads to the checkpoint, expressway time
+function roadLine(r) {
+  if (!r) return '';
+  const bits = [];
+  (r.parts || []).forEach(p => {
+    const km = Number(p.slow_km || 0), u = r.usual_slow_km;
+    const txt = km < 0.1 ? 'moving freely' : `<b>${km.toFixed(1)} km</b> crawling (under 20 km/h)`;
+    bits.push(`${esc(p.label)}: ${txt}${u != null && (r.parts || []).length === 1 ? ` · usual ${Number(u).toFixed(1)} km` : ''}`);
+  });
+  if (r.expressway) bits.push(`${esc(r.expressway.label)}: <b>${Number(r.expressway.minutes)} min</b>${r.expressway.usual != null ? ` · usual ${Math.round(r.expressway.usual)}` : ''}`);
+  return bits.length ? `<span class="road">🛣️ Beyond the cameras (LTA road data)<br>${bits.join('<br>')}</span>` : '';
+}
+function renderVms() {
+  const m = (latest.signs || []).filter(Boolean);
+  $('vms').innerHTML = m.length ? m.map(x => `<div class="vms">${esc(x)}<small>Live LTA expressway sign</small></div>`).join('') : '';
 }
 
 function renderStatus() {
@@ -305,7 +329,7 @@ async function load() {
     const [a, b, r] = await Promise.all(['latest', 'usual', 'recent'].map(n => fetch(`data/${n}.json${bust}`).then(x => x.ok ? x.json() : {})));
     if (!a || !a.crossings) throw new Error('no data yet');
     latest = a; usual = b || {}; recent = r || {};
-    renderStatus(); renderSigns(); renderCamTabs(); renderChartTabs(); drawChart();
+    renderStatus(); renderVms(); renderSigns(); renderCamTabs(); renderChartTabs(); drawChart();
     if (mode === 'counted') renderPhoto();
   } catch (e) {
     $('status').textContent = 'Counts are not available yet: the first count runs within a few minutes of setup.';

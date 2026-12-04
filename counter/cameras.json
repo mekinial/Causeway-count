@@ -13,6 +13,23 @@
     "woodlands": {"car": 25, "bus_lorry": 4},
     "tuas": {"car": 12, "bus_lorry": 6}
   },
+  "lta": {
+    "_note": "LTA DataMall (Singapore Open Data Licence). Speed bands: road stretches heading towards each checkpoint on these roads, inside the box [lat min, lat max, lon min, lon max] and at least min_km from the checkpoint (the compound itself always crawls). Expressway: minutes for the last stretches to the checkpoint.",
+    "woodlands": {
+      "checkpoint": [1.4445, 103.7690],
+      "roads": {
+        "sg_jb": [{"label": "BKE and Woodlands Centre Rd to the checkpoint", "roads": ["BUKIT TIMAH EXPRESSWAY", "WOODLANDS CENTRE ROAD"], "box": [1.395, 1.4475, 103.74, 103.80], "heading": "toward", "min_km": 0.35}]
+      },
+      "expressway": {"name": "BKE", "direction": 1, "from": ["BKE/SLE INTERCHANGE", "WOODLANDS AVE 3"], "for": "sg_jb", "label": "BKE from the SLE to Woodlands Centre"}
+    },
+    "tuas": {
+      "checkpoint": [1.3485, 103.6365],
+      "roads": {
+        "sg_jb": [{"label": "AYE and Tuas West Rd to the checkpoint", "roads": ["AYER RAJAH EXPRESSWAY", "TUAS WEST ROAD"], "box": [1.30, 1.352, 103.60, 103.72], "heading": "toward", "min_km": 0.4}]
+      },
+      "expressway": {"name": "AYE", "direction": 1, "from": ["AYE/PIE INTERCHANGE", "TUAS WEST RD", "TUAS WEST DRIVE"], "for": "sg_jb", "label": "AYE from the PIE to Tuas Checkpoint"}
+    }
+  },
   "cameras": [
     {
       "id": "2701",

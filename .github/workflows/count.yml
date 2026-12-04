@@ -33,6 +33,7 @@ jobs:
       - name: Count every 5 minutes for about 5.5 hours
         env:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
+          LTA_DATAMALL_KEY: ${{ secrets.LTA_DATAMALL_KEY }}
         run: |
           end=$(( $(date +%s) + 330 * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do

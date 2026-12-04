@@ -23,6 +23,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
 from detect import KINDS, RIDER, Crowd, Detector, inside, merge, riders_to_motorcycles  # noqa: E402
+import lta  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "docs" / "data"
@@ -31,12 +32,13 @@ SGT = ZoneInfo("Asia/Singapore")
 API = "https://api.data.gov.sg/v1/transport/traffic-images"
 MODELS = ROOT / "models"
 DIRS = ("sg_jb", "jb_sg")
-FIELDS = ["time", "crossing", "direction", "total", "car", "motorcycle", "bus_lorry", "bike_queue"]
+FIELDS = ["time", "crossing", "direction", "total", "car", "motorcycle", "bus_lorry", "bike_queue",
+          "road_slow_km", "expressway_min"]
 SLOT_MIN = 30          # "usual" is worked out per 30-minute slot of the week
 USUAL_WEEKS = 8        # ...from the last 8 weeks of counts
 MIN_SAMPLES = 3
 KIND_KEYS = ("car", "bus_lorry", "motorcycle")   # cars/vans · heavy vehicles & buses · motorbikes (detector)
-USUAL_KEYS = ("total", "car", "bus_lorry", "bike_queue")
+USUAL_KEYS = ("total", "car", "bus_lorry", "bike_queue", "road_slow_km", "expressway_min")
 # "total" = cars + heavy vehicles & buses. Motorbikes in packed queues can't be counted, so they get a queue
 # level from bike_queue (the crowd model's signal), placed against its own last 8 weeks:
 BIKE_BANDS = (0.5, 0.75, 0.9)   # below the median: Light · to 75th pct: Moderate · to 90th: Heavy · above: Packed
@@ -232,8 +234,18 @@ def count_at(dets: list, cfg: dict, at: datetime | None, crowd: Crowd | None = N
     return when, totals, cams_out
 
 
-def history_rows(when: datetime, totals: dict) -> list[list]:
-    return [[when.isoformat(), c, d, t["total"], t["car"], t["motorcycle"], t["bus_lorry"], round(t["bike_queue"], 1)]
+def road_values(road: dict | None, c: str, d: str):
+    """(km of approach road crawling, expressway minutes) from LTA for one crossing/direction; blanks if none."""
+    r = (road or {}).get(c, {}).get(d)
+    if not r:
+        return "", ""
+    ex = r.get("expressway")
+    return (r["slow_km"] if r.get("parts") else ""), (ex["minutes"] if ex else "")
+
+
+def history_rows(when: datetime, totals: dict, road: dict | None = None) -> list[list]:
+    return [[when.isoformat(), c, d, t["total"], t["car"], t["motorcycle"], t["bus_lorry"], round(t["bike_queue"], 1),
+             *road_values(road, c, d)]
             for c, dd in totals.items() for d, t in dd.items() if t["cams"]]
 
 
@@ -256,7 +268,7 @@ def append_history(rows: list[list]) -> None:
             w.writerows(sorted(merged.values()))
 
 
-def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = None) -> dict:
+def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = None, road: dict | None = None) -> dict:
     """Rebuild usual.json and recent.json from history; with fresh counts, also write latest.json."""
     cfg = json.loads((ROOT / "counter" / "cameras.json").read_text())
     rows = read_history(now - timedelta(weeks=USUAL_WEEKS))
@@ -288,10 +300,20 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
                 ku, _ = usual_for(usual, c, d, now, k)
                 kinds[k] = {"n": t[k], "usual": ku, "level": level(t[k], ku) if t["cams"] else "no photo",
                             "minutes": minutes_to_clear(t[k], rates.get(k)) if t["cams"] else None}
-            cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {"bike_queue": round(t["bike_queue"], 1)} | {
+            slow, exm = road_values(road, c, d)
+            rd = (road or {}).get(c, {}).get(d)
+            road_out = None
+            if rd:
+                road_out = {"parts": rd.get("parts", []), "slow_km": slow if slow != "" else None,
+                            "usual_slow_km": usual_for(usual, c, d, now, "road_slow_km")[0], "expressway": None}
+                if rd.get("expressway"):
+                    road_out["expressway"] = rd["expressway"] | {"usual": usual_for(usual, c, d, now, "expressway_min")[0]}
+            cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {"bike_queue": round(t["bike_queue"], 1),
+                                                                         "road": road_out} | {
                 "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo",
                 "beyond_camera": beyond, "kinds": kinds}
-    latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out}
+    latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out,
+              "signs": (road or {}).get("_signs", [])}
     (DATA / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
     return cross_out
 
@@ -345,8 +367,9 @@ def main(argv: list[str]) -> int:
     if "--dry" in argv:
         print("dry", when.isoformat(), summary)
         return 0
-    append_history(history_rows(when, totals))
-    refresh(when, totals, cams_out)
+    road = lta.fetch(cfg.get("lta", {}))
+    append_history(history_rows(when, totals, road))
+    refresh(when, totals, cams_out, road)
     print("ok", when.isoformat(), summary)
     return 0
 
