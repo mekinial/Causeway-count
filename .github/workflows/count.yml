@@ -1,21 +1,27 @@
 name: Count vehicles
 
+# Counts every 5 minutes, just after LTA posts new photos. GitHub's own timer has never fired for this
+# repository, so each run keeps counting for about 5.5 hours and then starts the next run itself (a relay).
+# The hourly schedule below is only a back-up that restarts the relay if it ever stops; while a run is going,
+# extra starts just wait in the queue (concurrency group "counter").
+# To stop counting: Actions > Count vehicles > "..." > Disable workflow, then cancel the running one.
 on:
   schedule:
-    - cron: "3-58/5 * * * *"   # every 5 minutes, just after LTA posts new photos (GitHub may run it late) ok.
+    - cron: "17 * * * *"   # back-up only: restarts the relay if it stopped
   workflow_dispatch: {}
 
 permissions:
   contents: write
+  actions: write   # to start the next run of the relay
 
 concurrency:
-  group: data
+  group: counter
   cancel-in-progress: false
 
 jobs:
   count:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +30,20 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
-      - name: Count and save
-        run: counter/save.sh "Counts $(TZ=Asia/Singapore date +'%Y-%m-%d %H:%M')" python counter/count.py
+      - name: Count every 5 minutes for about 5.5 hours
         env:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
+        run: |
+          end=$(( $(date +%s) + 330 * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            counter/save.sh "Counts $(TZ=Asia/Singapore date +'%Y-%m-%d %H:%M')" python counter/count.py \
+              || echo "::warning::this round failed; trying again in 5 minutes"
+            # LTA posts new photos at about :01, :06, :11...; count at :03, :08, :13...
+            now=$(date +%s); next=$(( now / 300 * 300 + 180 )); [ "$next" -le "$now" ] && next=$(( next + 300 ))
+            sleep $(( next - now ))
+          done
+      - name: Hand over to the next run
+        if: success() || failure()   # not when someone cancels the run on purpose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run count.yml --ref main --repo "$GITHUB_REPOSITORY"

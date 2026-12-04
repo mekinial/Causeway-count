@@ -14,7 +14,8 @@ with what is usual for that half hour of the week. Runs for free on GitHub Actio
 2. **Turn on the website:** Settings → Pages → Build and deployment → Source: *Deploy from a branch*,
    Branch: `main`, folder: `/docs` → Save. The link appears at the top of that page after a minute.
 3. **Start counting:** Actions tab → if asked, click *I understand my workflows, go ahead and enable them*.
-   Then open *Count vehicles* → *Run workflow* once. After that it runs by itself every 5 minutes (GitHub sometimes runs it a few minutes late).
+   Then open *Count vehicles* → *Run workflow* once. After that it keeps itself going: each run counts every 5 minutes for about 5.5 hours and then starts the next
+   run (GitHub's own timer never fired for this repository; an hourly back-up schedule restarts the relay if it stops).
 4. **Fill in past weeks (optional, recommended):** Actions → *Fill in past weeks* → *Run workflow*
    (default 28 days, takes 2-3 hours). Then "busier / quieter than usual" works straight away.
 5. On your phone, open the website and use *Add to Home Screen*: it opens full-screen like an app.
