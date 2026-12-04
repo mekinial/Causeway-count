@@ -2,7 +2,7 @@ name: Count vehicles
 
 on:
   schedule:
-    - cron: "3-58/5 * * * *"   # every 5 minutes, just after LTA posts new photos (GitHub may run it late)
+    - cron: "3-58/5 * * * *"   # every 5 minutes, just after LTA posts new photos (GitHub may run it late) ok.
   workflow_dispatch: {}
 
 permissions:
