@@ -8,10 +8,10 @@
       "name": "Tuas (Second Link)"
     }
   },
-  "_clear_note": "ROUGH STARTING GUESSES, not measured: how many vehicles of each type each crossing clears per minute in each direction. The website's time = vehicles of that type in view / this rate. Change these numbers to tune the times (no published per-type figures were found).",
+  "_clear_note": "ROUGH STARTING GUESSES, not measured: how many cars and how many heavy vehicles/buses each crossing clears per minute in each direction. The website's time = vehicles of that type in view / this rate. Change these numbers to tune the times (no published per-type figures were found).",
   "clear_per_min": {
-    "woodlands": {"car": 25, "bus_lorry": 4, "motorcycle": 40},
-    "tuas": {"car": 12, "bus_lorry": 6, "motorcycle": 15}
+    "woodlands": {"car": 25, "bus_lorry": 4},
+    "tuas": {"car": 12, "bus_lorry": 6}
   },
   "cameras": [
     {

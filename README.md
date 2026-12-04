@@ -34,11 +34,10 @@ which normally counts as activity; if it ever pauses, re-enable it in the Action
   and buses; motorbikes), and writes `docs/data/`:
   `latest.json` (current counts, boxes for the photo overlay), `history/YYYY-MM.csv` (every count),
   `usual.json` (median per half hour of the week over 8 weeks) and `recent.json` (last 36 hours).
-- Vehicle detection (`counter/detect.py`) runs two small ONNX models on tiles of each photo:
+- Vehicle detection (`counter/detect.py`) runs a small ONNX model on tiles of each photo, plus a crowd-counting model for motorbike queues:
   - `models/vehicles-visdrone-yolo11s.onnx`: cars, vans, buses, lorries. YOLO11s trained on VisDrone
     (dense, small traffic seen from above) by EdgeFirst / Au-Zone Technologies,
     [huggingface.co/EdgeFirst/visdrone-yolo11-det](https://huggingface.co/EdgeFirst/visdrone-yolo11-det), AGPL-3.0.
-  - `models/bikes-coco-yolo11s.onnx`: motorbikes and riders only. Ultralytics YOLO11s (COCO), exported to ONNX, AGPL-3.0.
   - `models/crowd-dmcount.onnx`: the motorbike-queue signal. DM-Count crowd counting (NeurIPS 2020,
     [cvlab-stonybrook/DM-Count](https://github.com/cvlab-stonybrook/DM-Count), UCF-QNRF weights, MIT), ONNX from
     [mlboydaisuke/DM-Count-Crowd-OpenVINO](https://huggingface.co/mlboydaisuke/DM-Count-Crowd-OpenVINO)

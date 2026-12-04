@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
-from detect import KINDS, MOTORCYCLE, RIDER, Crowd, Detector, inside, merge, riders_to_motorcycles  # noqa: E402
+from detect import KINDS, RIDER, Crowd, Detector, inside, merge, riders_to_motorcycles  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "docs" / "data"
@@ -164,11 +164,9 @@ def load_crowd() -> Crowd:
 
 
 def load_detectors() -> list:
-    # cars, vans, buses, lorries: a model trained on VisDrone (dense, small traffic seen from above)
-    # motorbikes: the standard COCO model, which spots riders better; it is only trusted for bikes
-    return [Detector(str(MODELS / "vehicles-visdrone-yolo11s.onnx")),
-            Detector(str(MODELS / "bikes-coco-yolo11s.onnx"), kinds={RIDER, MOTORCYCLE},
-                     scales=((320, 0.25), (640, 0.3)))]
+    # cars, vans, buses, lorries: a model trained on VisDrone (dense, small traffic seen from above).
+    # Motorbikes are read by the crowd model instead (see load_crowd), so no separate bike detector is needed.
+    return [Detector(str(MODELS / "vehicles-visdrone-yolo11s.onnx"))]
 
 
 def count_at(dets: list, cfg: dict, at: datetime | None, crowd: Crowd | None = None):
