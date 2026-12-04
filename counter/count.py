@@ -134,7 +134,10 @@ def count_at(dets: list, cfg: dict, at: datetime | None):
         print(f"::warning::camera feed unavailable for {at or 'now'}: {e}")
         return None
     by_id = {c["camera_id"]: c for c in item["cameras"]}
-    when = at or datetime.now(SGT).replace(microsecond=0)
+    # live counts take the time the photos were taken (they change every 5 minutes), so a photo is never counted twice
+    taken = [by_id[c["id"]]["timestamp"] for c in cfg["cameras"] if by_id.get(c["id"], {}).get("timestamp")]
+    when = at or (datetime.fromisoformat(max(taken)).astimezone(SGT) if taken
+                  else datetime.now(SGT).replace(microsecond=0))
     totals = {c: {d: {"total": 0, "car": 0, "motorcycle": 0, "bus_lorry": 0, "cams": 0} for d in DIRS}
               for c in cfg["crossings"]}
     cams_out = []

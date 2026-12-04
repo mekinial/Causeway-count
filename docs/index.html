@@ -117,7 +117,7 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
   <div class="cols">
     <div>
       <h3>What is counted</h3>
-      <p>About every 15 minutes, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the cars, vans, buses, lorries and motorbikes standing in the lanes outlined on each photo. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <p>Every 5 minutes, when LTA posts new photos, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the cars, vans, buses, lorries and motorbikes standing in the lanes outlined on each photo. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
       <h3>"Usual"</h3>
       <p>Usual is the middle value for the same half hour on the same weekday over the last 8 weeks (or for that half hour on any day, while history builds up). "Busier" means at least 20% above usual, "much busier" 60% above.</p>
     </div>
@@ -173,8 +173,8 @@ function renderSigns() {
 
 function renderStatus() {
   const t = new Date(latest.updated), age = Math.round((Date.now() - t) / 60000);
-  const stale = age > 45 ? ` <span class="stale">${age} min old: the counter may be paused</span>` : '';
-  $('status').innerHTML = `Counted at <b>${esc(fmtTime.format(t))}</b> (${age < 1 ? 'just now' : age + ' min ago'}) · checks again in about 15 min${stale}`;
+  const stale = age > 30 ? ` <span class="stale">${age} min old: the counter may be paused</span>` : '';
+  $('status').innerHTML = `Counted at <b>${esc(fmtTime.format(t))}</b> (${age < 1 ? 'just now' : age + ' min ago'}) · new photos every 5 min${stale}`;
 }
 
 function camList() { return (latest && latest.cameras) || []; }
@@ -265,7 +265,7 @@ async function load() {
     renderStatus(); renderSigns(); renderCamTabs(); renderChartTabs(); drawChart();
     if (mode === 'counted') renderPhoto();
   } catch (e) {
-    $('status').textContent = 'Counts are not available yet: the first count runs within 15 minutes of setup.';
+    $('status').textContent = 'Counts are not available yet: the first count runs within a few minutes of setup.';
   }
 }
 

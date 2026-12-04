@@ -1,7 +1,7 @@
 # Causeway Count
 
 Counts the vehicles on LTA's Woodlands and Tuas checkpoint traffic cameras, in both directions
-(Singapore → Johor Bahru and Johor Bahru → Singapore), about every 15 minutes, and compares each count
+(Singapore → Johor Bahru and Johor Bahru → Singapore), every 5 minutes (as often as LTA posts new photos), and compares each count
 with what is usual for that half hour of the week. Runs for free on GitHub Actions and GitHub Pages.
 
 **Website:** `https://<your-github-name>.github.io/causeway-count/` (once Pages is on, see below)
@@ -14,7 +14,7 @@ with what is usual for that half hour of the week. Runs for free on GitHub Actio
 2. **Turn on the website:** Settings → Pages → Build and deployment → Source: *Deploy from a branch*,
    Branch: `main`, folder: `/docs` → Save. The link appears at the top of that page after a minute.
 3. **Start counting:** Actions tab → if asked, click *I understand my workflows, go ahead and enable them*.
-   Then open *Count vehicles* → *Run workflow* once. After that it runs by itself about every 15 minutes.
+   Then open *Count vehicles* → *Run workflow* once. After that it runs by itself every 5 minutes (GitHub sometimes runs it a few minutes late).
 4. **Fill in past weeks (optional, recommended):** Actions → *Fill in past weeks* → *Run workflow*
    (default 28 days, takes about an hour). Then "busier / quieter than usual" works straight away.
 5. On your phone, open the website and use *Add to Home Screen*: it opens full-screen like an app.
