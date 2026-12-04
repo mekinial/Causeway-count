@@ -59,6 +59,14 @@ def polys(lane) -> list:
     return [lane] if isinstance(lane[0][0], (int, float)) else lane
 
 
+def lanes_at(cam: dict, t: datetime) -> dict:
+    """The lanes to count at time t: a camera's "contraflow" lanes apply on its days between its from/to times."""
+    cf = cam.get("contraflow")
+    if cf and t.weekday() in cf["days"] and cf["from"] <= t.strftime("%H:%M") < cf["to"]:
+        return cf["lanes"]
+    return cam["lanes"]
+
+
 def kind_of(c: int) -> str:
     return "" if c == RIDER else KINDS.get(c, "")
 
@@ -167,7 +175,7 @@ def count_at(dets: list, cfg: dict, at: datetime | None):
             continue
         if img.size != (1920, 1080):
             img = img.resize((1920, 1080))
-        lanes = {d: polys(cam["lanes"][d]) for d in DIRS if d in cam["lanes"]}
+        lanes = {d: polys(lanes_at(cam, when)[d]) for d in DIRS if d in lanes_at(cam, when)}
         pts = [p for ps in lanes.values() for poly in ps for p in poly]
         roi = (max(0, min(p[0] for p in pts) - 16), max(0, min(p[1] for p in pts) - 16),
                min(1920, max(p[0] for p in pts) + 16), min(1080, max(p[1] for p in pts) + 16))
