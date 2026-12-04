@@ -8,12 +8,17 @@ on:
       days:
         description: "How many past days to fill in (max 56)"
         default: "28"
+      reuse_run:
+        description: "Only save the counts of an earlier fill-in run (its run ID); leave empty to count afresh"
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   plan:
+    if: inputs.reuse_run == ''
     runs-on: ubuntu-latest
     outputs:
       days: ${{ steps.p.outputs.days }}
@@ -69,18 +74,18 @@ jobs:
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@v4
+        if: inputs.reuse_run == ''
         with:
           path: parts
           pattern: part-*
           merge-multiple: true
-      - name: Merge into history
-        run: python counter/count.py --merge parts/*.csv
-      - name: Save
-        run: |
-          git config user.name "causeway-count bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data
-          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
-          git commit -q -m "Fill in past counts"
-          for i in 1 2 3 4; do git pull -q --rebase && git push -q && exit 0; sleep $((i * 5)); done
-          exit 1
+      - uses: actions/download-artifact@v4
+        if: inputs.reuse_run != ''
+        with:
+          path: parts
+          pattern: part-*
+          merge-multiple: true
+          run-id: ${{ inputs.reuse_run }}
+          github-token: ${{ github.token }}
+      - name: Merge into history and save
+        run: counter/save.sh "Fill in past counts" sh -c 'python counter/count.py --merge parts/*.csv'

@@ -2,7 +2,7 @@ name: Count vehicles
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # about every 15 minutes (GitHub may run it a few minutes late)
+    - cron: "7,22,37,52 * * * *"   # about every 15 minutes, off the busy top of the hour (GitHub may run it late)
   workflow_dispatch: {}
 
 permissions:
@@ -24,16 +24,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
-      - name: Count
-        run: python counter/count.py
+      - name: Count and save
+        run: counter/save.sh "Counts $(TZ=Asia/Singapore date +'%Y-%m-%d %H:%M')" python counter/count.py
         env:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
-      - name: Save counts
-        run: |
-          git config user.name "causeway-count bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data
-          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
-          git commit -q -m "Counts $(TZ=Asia/Singapore date +'%Y-%m-%d %H:%M')"
-          for i in 1 2 3 4; do git pull -q --rebase && git push -q && exit 0; sleep $((i * 5)); done
-          exit 1
