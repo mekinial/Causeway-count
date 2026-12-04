@@ -772,3 +772,7 @@ time,crossing,direction,total,car,motorcycle,bus_lorry,bike_queue
 2026-12-04T21:01:18+08:00,tuas,sg_jb,49,44,16,5,66.2
 2026-12-04T21:01:18+08:00,woodlands,jb_sg,9,8,1,1,0.8
 2026-12-04T21:01:18+08:00,woodlands,sg_jb,67,56,4,11,449.5
+2026-12-04T21:06:38+08:00,tuas,jb_sg,7,6,0,1,14.4
+2026-12-04T21:06:38+08:00,tuas,sg_jb,37,32,10,5,63.4
+2026-12-04T21:06:38+08:00,woodlands,jb_sg,23,20,0,3,15.7
+2026-12-04T21:06:38+08:00,woodlands,sg_jb,52,43,3,9,396.4
