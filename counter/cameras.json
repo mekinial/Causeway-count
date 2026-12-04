@@ -8,11 +8,6 @@
       "name": "Tuas (Second Link)"
     }
   },
-  "_clear_note": "ROUGH STARTING GUESSES, not measured: how many cars and how many heavy vehicles/buses each crossing clears per minute in each direction. The website's time = vehicles of that type in view / this rate. Change these numbers to tune the times (no published per-type figures were found).",
-  "clear_per_min": {
-    "woodlands": {"car": 25, "bus_lorry": 4},
-    "tuas": {"car": 12, "bus_lorry": 6}
-  },
   "lta": {
     "_note": "LTA DataMall (Singapore Open Data Licence). Speed bands: road stretches heading towards each checkpoint on these roads, inside the box [lat min, lat max, lon min, lon max] and at least min_km from the checkpoint (the compound itself always crawls). Expressway: minutes for the last stretches to the checkpoint.",
     "woodlands": {

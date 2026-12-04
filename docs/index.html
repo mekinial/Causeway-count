@@ -72,7 +72,6 @@ a{color:inherit}
 .vms{background:#111;color:#ffb400;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.04em;border:3px solid #444;border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:15px}
 .vms small{display:block;color:#bbb;font-family:Overpass,system-ui,sans-serif;font-weight:400;letter-spacing:0;font-size:12px;margin-top:4px}
 .beyond{grid-column:1 / 4;font-size:14px;font-weight:600;background:var(--yellow);color:#111;border-radius:8px;padding:4px 10px;margin-top:6px}
-.rough{font-size:13px;opacity:.85;margin:10px 0 0}
 /* cameras */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
@@ -140,8 +139,8 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
       <p>For traffic heading to Johor, LTA's live road speeds show how much of the roads leading to each checkpoint (BKE and Woodlands Centre Road; AYE and Tuas West Road) is crawling, and LTA's expressway times show the last stretch to the checkpoint. These reach further back than the cameras. LTA overhead signs that mention a checkpoint are shown word for word at the top. Johor-side roads are not covered.</p>
       <h3>Motorbike queue</h3>
       <p>Packed motorbike queues can't be counted bike by bike: each bike is a few pixels. Instead a crowd-counting model (DM-Count, the kind used to count people in packed crowds) reads how many riders fill the outlined lanes, and that reading is placed against its own last 8 weeks for the same crossing and direction: <b>Light</b> (below the middle), <b>Moderate</b>, <b>Heavy</b> (busiest quarter) or <b>Packed</b> (busiest tenth). It reads low at dawn and night, when only headlights show, so it is a level, not a number.</p>
-      <h3>Time to clear (rough guide)</h3>
-      <p>Cars' and heavy vehicles' time is the number in view divided by a guessed clearing rate: cars 25 a minute at Woodlands and 12 at Tuas, heavy vehicles and buses 4 and 6. Motorbikes get a queue level instead (below). No official per-type figures are published, so treat the minutes as a rough guide, not a promise. The cameras only see the last few hundred metres; when the count is as high as the busiest tenth of the last 8 weeks, the queue probably runs past the camera and the real wait is longer than shown ("+").</p>
+      <h3>How long is the queue?</h3>
+      <p>The cameras only see the last few hundred metres, so the site doesn't guess a waiting time. For traffic heading to Johor, LTA's road speeds ("Beyond the cameras") show how far back the crawl reaches. When a count is as high as the busiest tenth of the last 8 weeks, the queue probably runs past the camera, and the site says so.</p>
       <h3>"Usual"</h3>
       <p>Usual is the middle value for the same half hour on the same weekday over the last 8 weeks (or for that half hour on any day, while history builds up). "Busier" means at least 20% above usual, "much busier" 60% above.</p>
     </div>
@@ -185,11 +184,10 @@ function renderSigns() {
   const cr = latest.crossings || {};
   $('signs').innerHTML = Object.keys(cr).map(c => {
     const x = cr[c];
-    return `<div class="sign"><h3>${esc(x.name)}<small>count · time to clear</small></h3>` + DIRS.map(([d, label, cls, ar]) => {
+    return `<div class="sign"><h3>${esc(x.name)}<small>still waiting to clear</small></h3>` + DIRS.map(([d, label, cls, ar]) => {
       const v = x[d]; if (!v) return '';
       const [lt, lc] = LEVEL[v.level] || [String(v.level), ''];
       const us = v.usual == null ? '' : ` · usual ${Math.round(v.usual)} at ${esc(v.usual_basis || 'this time')}`;
-      const plus = v.beyond_camera ? '+' : '';
       const kinds = KINDS.map(([k, ic, kl]) => {
         const kv = (v.kinds || {})[k]; if (!kv) return '';
         const [klt, klc] = LEVEL[kv.level] || ['', ''];
@@ -200,11 +198,10 @@ function renderSigns() {
             <span class="kl">${esc(kl)}<span class="kt">read from the photo, not a count${vs}</span></span>
             <span class="kn"><span class="tag big ${bc}">${esc(bl)}</span></span></div>`;
         }
-        const mins = kv.minutes == null ? '' : kv.minutes < 1 ? (plus ? 'about <b>1+ min</b>' : 'under 1 min') : `about <b>${Number(kv.minutes)}${plus} min</b>`;
         const tag = ['busier', 'much busier', 'quieter'].includes(kv.level) ? `<span class="tag ${klc}">${esc(klt.replace(' than usual', ''))}</span>` : '';
         const ku = kv.usual == null ? '' : ` · usual ${Math.round(kv.usual)}`;
         return `<div class="kind"><span class="ic" aria-hidden="true">${ic}</span>
-          <span class="kl">${esc(kl)}${tag}<span class="kt">${mins ? mins + ' to clear' : ''}${ku}</span></span>
+          <span class="kl">${esc(kl)}${tag}<span class="kt">${ku ? ku.slice(3) : 'usual not known yet'}</span></span>
           <span class="kn">${Number(kv.n)}<small>in view</small></span></div>`;
       }).join('');
       return `<div class="lane ${cls}"><span class="arrow" aria-hidden="true">${ar}</span>
@@ -214,7 +211,7 @@ function renderSigns() {
         ${v.beyond_camera ? '<span class="beyond">Queue probably runs past the camera: expect longer than shown</span>' : ''}
         ${roadLine(v.road)}
         <div class="kinds">${kinds}</div></div>`;
-    }).join('') + '<p class="rough">Minutes are a rough guide from guessed clearing rates (see “How the numbers are made”).</p></div>';
+    }).join('') + '</div>';
   }).join('');
 }
 

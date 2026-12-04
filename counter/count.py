@@ -154,13 +154,6 @@ def level(total: int, usual) -> str:
     return "much busier" if r >= 1.6 else "busier" if r >= 1.2 else "quieter" if r <= 0.75 else "usual"
 
 
-def minutes_to_clear(n: int, rate) -> int | None:
-    """Rough guide: vehicles of one type in view / how many of that type the checkpoint clears per minute."""
-    if not rate:
-        return None
-    return round(n / rate)
-
-
 def load_crowd() -> Crowd:
     return Crowd(str(MODELS / "crowd-dmcount.onnx"))
 
@@ -285,7 +278,6 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
     cross_out = {}
     for c, dd in totals.items():
         cross_out[c] = {"name": cfg["crossings"][c]["name"]}
-        rates = cfg.get("clear_per_min", {}).get(c, {})
         for d, t in dd.items():
             u, basis = usual_for(usual, c, d, now)
             full = usual.get(c, {}).get(d, {}).get("full")
@@ -298,8 +290,7 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
                                    "level": level(t["bike_queue"], bu) if t["cams"] else "no photo"}
             for k in ("car", "bus_lorry"):
                 ku, _ = usual_for(usual, c, d, now, k)
-                kinds[k] = {"n": t[k], "usual": ku, "level": level(t[k], ku) if t["cams"] else "no photo",
-                            "minutes": minutes_to_clear(t[k], rates.get(k)) if t["cams"] else None}
+                kinds[k] = {"n": t[k], "usual": ku, "level": level(t[k], ku) if t["cams"] else "no photo"}
             slow, exm = road_values(road, c, d)
             rd = (road or {}).get(c, {}).get(d)
             road_out = None
