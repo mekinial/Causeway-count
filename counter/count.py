@@ -242,6 +242,19 @@ def history_rows(when: datetime, totals: dict, road: dict | None = None) -> list
             for c, dd in totals.items() for d, t in dd.items() if t["cams"]]
 
 
+def drop_days(days: set) -> None:
+    """Remove every stored row for these dates (YYYY-MM-DD), so a re-count replaces those days whole."""
+    for f in HIST.glob("*.csv"):
+        with f.open(newline="") as fh:
+            rows = list(csv.reader(fh))
+        keep = [r for r in rows[1:] if r and r[0][:10] not in days]
+        if len(keep) != len(rows) - 1:
+            with f.open("w", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(FIELDS)
+                w.writerows(keep)
+
+
 def append_history(rows: list[list]) -> None:
     """Add rows to docs/data/history/YYYY-MM.csv, keeping each file sorted with one row per time/crossing/direction."""
     HIST.mkdir(parents=True, exist_ok=True)
@@ -329,6 +342,7 @@ def main(argv: list[str]) -> int:
         for f in argv[argv.index("--merge") + 1:]:
             with open(f, newline="") as fh:
                 rows += [r for r in csv.reader(fh) if r and r[0] != "time"]
+        drop_days({r[0][:10] for r in rows})
         append_history(rows)
         refresh(datetime.now(SGT).replace(microsecond=0))
         print(f"merged {len(rows)} rows")

@@ -20,7 +20,7 @@
     "tuas": {
       "checkpoint": [1.3485, 103.6365],
       "roads": {
-        "sg_jb": [{"label": "AYE and Tuas West Rd to the checkpoint", "roads": ["AYER RAJAH EXPRESSWAY", "TUAS WEST ROAD"], "box": [1.30, 1.352, 103.60, 103.72], "heading": "toward", "min_km": 0.4}]
+        "sg_jb": [{"label": "AYE to the checkpoint", "roads": ["AYER RAJAH EXPRESSWAY"], "box": [1.30, 1.352, 103.60, 103.72], "heading": "toward", "min_km": 0.4}]
       },
       "expressway": {"name": "AYE", "direction": 1, "from": ["AYE/PIE INTERCHANGE", "TUAS WEST RD", "TUAS WEST DRIVE"], "for": "sg_jb", "label": "AYE from the PIE to Tuas Checkpoint"}
     }
@@ -30,9 +30,9 @@
       "id": "2701",
       "crossing": "woodlands",
       "name": "On the Causeway",
+      "_lanes_note": "All lanes count as into Singapore. Checked on photos across a weekday and a weekend: the lanes beside the walkway are often switched to traffic arriving from Malaysia (lorries, buses and cars facing the camera at 8am, 10am, 2pm, 4pm, 7pm, Fri 6pm, Sat 11am); when they are not, they carry only a few free-moving cars to Johor. Traffic to Johor at Woodlands is counted on the checkpoint approach camera, where it queues.",
       "lanes": {
-        "sg_jb": [[315, 1080], [1920, 232], [1920, 345], [450, 1080]],
-        "jb_sg": [[450, 1080], [1920, 345], [1920, 500], [760, 1080]]
+        "jb_sg": [[315, 1080], [1920, 232], [1920, 500], [760, 1080]]
       }
     },
     {
