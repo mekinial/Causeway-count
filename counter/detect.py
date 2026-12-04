@@ -180,3 +180,48 @@ def inside(px, py, poly) -> bool:
             ok = not ok
         j = i
     return ok
+
+
+class Crowd:
+    """Motorbike-queue signal: DM-Count (NeurIPS 2020, MIT licence), a crowd-counting model that estimates a density
+    map of people. Riders packed in a motorbike queue look like a crowd of heads, where detectors give up.
+    It undercounts (especially at dawn and night, when only headlights show), so it is used as a queue *level*,
+    compared with its own history, never as a count of bikes."""
+    MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+    STD = np.array([0.229, 0.224, 0.225], np.float32)
+
+    def __init__(self, model_path: str, scale: float = 2.0):
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        self.sess = ort.InferenceSession(model_path, opts, providers=["CPUExecutionProvider"])
+        self.name = self.sess.get_inputs()[0].name
+        self.scale = scale
+
+    def density(self, img: Image.Image, box: tuple[int, int, int, int]):
+        """Density map over `box` (photo pixels); each cell covers 8/scale photo pixels from the box's corner."""
+        crop = img.crop(box)
+        w, h = int(crop.width * self.scale), int(crop.height * self.scale)
+        big = np.asarray(crop.resize((w, h), Image.BICUBIC), np.float32) / 255
+        dens = np.zeros((-(-h // 512) * 64, -(-w // 512) * 64), np.float32)
+        for ty in range(0, h, 512):
+            for tx in range(0, w, 512):
+                t = np.zeros((512, 512, 3), np.float32)
+                p = big[ty:ty + 512, tx:tx + 512]
+                t[:p.shape[0], :p.shape[1]] = p
+                x = ((t - self.MEAN) / self.STD).transpose(2, 0, 1)[None]
+                dens[ty // 8:ty // 8 + 64, tx // 8:tx // 8 + 64] = self.sess.run(None, {self.name: x})[0][0, 0]
+        return dens
+
+    def sum_in(self, dens, box, polys, size=(1920, 1080)) -> float:
+        """Add up the density cells whose centres fall inside the polygons."""
+        from PIL import ImageDraw
+        m = Image.new("L", size, 0)
+        dr = ImageDraw.Draw(m)
+        for p in polys:
+            dr.polygon([tuple(q) for q in p], fill=255)
+        mask = np.asarray(m) > 0
+        ys, xs = np.mgrid[0:dens.shape[0], 0:dens.shape[1]]
+        step = 8 / self.scale
+        py = np.clip((box[1] + (ys + .5) * step).astype(int), 0, size[1] - 1)
+        px = np.clip((box[0] + (xs + .5) * step).astype(int), 0, size[0] - 1)
+        return float(dens[mask[py, px]].sum())

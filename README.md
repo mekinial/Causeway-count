@@ -16,7 +16,7 @@ with what is usual for that half hour of the week. Runs for free on GitHub Actio
 3. **Start counting:** Actions tab → if asked, click *I understand my workflows, go ahead and enable them*.
    Then open *Count vehicles* → *Run workflow* once. After that it runs by itself every 5 minutes (GitHub sometimes runs it a few minutes late).
 4. **Fill in past weeks (optional, recommended):** Actions → *Fill in past weeks* → *Run workflow*
-   (default 28 days, takes about an hour). Then "busier / quieter than usual" works straight away.
+   (default 28 days, takes 2-3 hours). Then "busier / quieter than usual" works straight away.
 5. On your phone, open the website and use *Add to Home Screen*: it opens full-screen like an app.
 
 Optional: a free [data.gov.sg](https://data.gov.sg) API key, saved as a repository secret named
@@ -38,6 +38,11 @@ which normally counts as activity; if it ever pauses, re-enable it in the Action
     (dense, small traffic seen from above) by EdgeFirst / Au-Zone Technologies,
     [huggingface.co/EdgeFirst/visdrone-yolo11-det](https://huggingface.co/EdgeFirst/visdrone-yolo11-det), AGPL-3.0.
   - `models/bikes-coco-yolo11s.onnx`: motorbikes and riders only. Ultralytics YOLO11s (COCO), exported to ONNX, AGPL-3.0.
+  - `models/crowd-dmcount.onnx`: the motorbike-queue signal. DM-Count crowd counting (NeurIPS 2020,
+    [cvlab-stonybrook/DM-Count](https://github.com/cvlab-stonybrook/DM-Count), UCF-QNRF weights, MIT), ONNX from
+    [mlboydaisuke/DM-Count-Crowd-OpenVINO](https://huggingface.co/mlboydaisuke/DM-Count-Crowd-OpenVINO)
+    (sha256 3e5a6c65…96197). Packed bike queues look like a crowd of riders' heads; the reading is shown as a
+    level (Light / Moderate / Heavy / Packed against its own last 8 weeks), never as a count.
 - Directions per lane were set from each camera's position, headlights vs tail-lights in night photos, and
   left-hand traffic. The website draws the outlines on the photo so they can be checked.
 - `docs/index.html` is the website (plain HTML, no build step). Live photos load straight from data.gov.sg.
@@ -51,7 +56,11 @@ Run locally: `pip install -r requirements.txt`, then `python counter/count.py` (
 - *Time to clear* per type is a rough guide: vehicles of that type in view ÷ a guessed clearing rate
   (`clear_per_min` in `counter/cameras.json`; no official per-type figures are published). Edit those numbers to tune it.
   When a count reaches the busiest tenth of the last 8 weeks, the queue probably runs past the camera and the site shows "+".
-- Tightly packed motorbike queues are heavily undercounted (each bike is a few pixels). Night and heavy rain lower all counts.
+- Motorbikes are shown as a queue level, not a count: packed bike queues can't be counted bike by bike. The level reads
+  low at dawn and night. Night and heavy rain lower all counts.
+- Only vehicles still waiting to clear a checkpoint are counted (arrivals on the BKE and AYE are left out).
+  Most mornings (Mon-Sat about 5:30-10am) one Second Link road is reversed towards Singapore; `contraflow` in
+  `counter/cameras.json` sets that window.
 - Malaysia's official highway cameras sit behind a reCAPTCHA, so the Johor side is not counted.
 
 ## Credits and licence

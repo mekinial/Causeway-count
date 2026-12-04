@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
-from detect import KINDS, MOTORCYCLE, RIDER, Detector, inside, merge, riders_to_motorcycles  # noqa: E402
+from detect import KINDS, MOTORCYCLE, RIDER, Crowd, Detector, inside, merge, riders_to_motorcycles  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "docs" / "data"
@@ -31,11 +31,15 @@ SGT = ZoneInfo("Asia/Singapore")
 API = "https://api.data.gov.sg/v1/transport/traffic-images"
 MODELS = ROOT / "models"
 DIRS = ("sg_jb", "jb_sg")
-FIELDS = ["time", "crossing", "direction", "total", "car", "motorcycle", "bus_lorry"]
+FIELDS = ["time", "crossing", "direction", "total", "car", "motorcycle", "bus_lorry", "bike_queue"]
 SLOT_MIN = 30          # "usual" is worked out per 30-minute slot of the week
 USUAL_WEEKS = 8        # ...from the last 8 weeks of counts
 MIN_SAMPLES = 3
-KIND_KEYS = ("car", "bus_lorry", "motorcycle")   # cars/vans · heavy vehicles & buses · motorbikes
+KIND_KEYS = ("car", "bus_lorry", "motorcycle")   # cars/vans · heavy vehicles & buses · motorbikes (detector)
+USUAL_KEYS = ("total", "car", "bus_lorry", "bike_queue")
+# "total" = cars + heavy vehicles & buses. Motorbikes in packed queues can't be counted, so they get a queue
+# level from bike_queue (the crowd model's signal), placed against its own last 8 weeks:
+BIKE_BANDS = (0.5, 0.75, 0.9)   # below the median: Light · to 75th pct: Moderate · to 90th: Heavy · above: Packed
 FULL_PCT = 0.9         # a count at or above the 90th percentile of the last 8 weeks = the queue may run past the cameras
 
 
@@ -93,14 +97,18 @@ def read_history(since: datetime) -> list[dict]:
 def build_usual(rows: list[dict]) -> dict:
     """For each crossing/direction and each of total/car/bus_lorry/motorcycle: the median count per 30-min slot of
     the week ("week"), with an any-day fallback per slot ("any"). Also "full": the 90th percentile of totals."""
-    week, anyday, totals = defaultdict(list), defaultdict(list), defaultdict(list)
+    week, anyday, totals, bikes = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
     for r in rows:
         slot = slot_key(r["t"])
         totals[(r["crossing"], r["direction"])].append(int(r["total"]))
-        for kind in ("total",) + KIND_KEYS:
+        for kind in USUAL_KEYS:
+            if r.get(kind) in (None, ""):
+                continue
             k = (r["crossing"], r["direction"], kind)
-            week[k + (slot,)].append(int(r[kind]))
-            anyday[k + (slot.split("-")[1],)].append(int(r[kind]))
+            week[k + (slot,)].append(float(r[kind]))
+            anyday[k + (slot.split("-")[1],)].append(float(r[kind]))
+        if r.get("bike_queue") not in (None, ""):
+            bikes[(r["crossing"], r["direction"])].append(float(r["bike_queue"]))
     out: dict = {}
     for src, name in ((week, "week"), (anyday, "any")):
         for (c, d, kind, s), v in src.items():
@@ -110,7 +118,19 @@ def build_usual(rows: list[dict]) -> dict:
     for (c, d), v in totals.items():
         if len(v) >= 50:
             out.setdefault(c, {}).setdefault(d, {})["full"] = sorted(v)[int(FULL_PCT * (len(v) - 1))]
+    for (c, d), v in bikes.items():
+        if len(v) >= 200:
+            v = sorted(v)
+            out.setdefault(c, {}).setdefault(d, {})["bike_bands"] = [round(v[int(q * (len(v) - 1))], 1) for q in BIKE_BANDS]
     return out
+
+
+def bike_level(x: float, bands) -> str:
+    if not bands:
+        return "learning"
+    if x < max(bands[0], 5):   # a near-empty lane is light whatever the history says
+        return "light"
+    return "light" if x < bands[0] else "moderate" if x < bands[1] else "heavy" if x < bands[2] else "packed"
 
 
 def usual_for(usual: dict, crossing: str, d: str, t: datetime, kind: str = "total"):
@@ -139,6 +159,10 @@ def minutes_to_clear(n: int, rate) -> int | None:
     return round(n / rate)
 
 
+def load_crowd() -> Crowd:
+    return Crowd(str(MODELS / "crowd-dmcount.onnx"))
+
+
 def load_detectors() -> list:
     # cars, vans, buses, lorries: a model trained on VisDrone (dense, small traffic seen from above)
     # motorbikes: the standard COCO model, which spots riders better; it is only trusted for bikes
@@ -147,8 +171,9 @@ def load_detectors() -> list:
                      scales=((320, 0.25), (640, 0.3)))]
 
 
-def count_at(dets: list, cfg: dict, at: datetime | None):
+def count_at(dets: list, cfg: dict, at: datetime | None, crowd: Crowd | None = None):
     """Count the photos the feed has for time `at` (None = now). Returns (time, totals, cameras) or None."""
+    crowd = crowd or load_crowd()
     q = f"?date_time={at.strftime('%Y-%m-%dT%H:%M:%S')}" if at else ""
     try:
         item = json.loads(get(API + q))["items"][0]
@@ -160,7 +185,8 @@ def count_at(dets: list, cfg: dict, at: datetime | None):
     taken = [by_id[c["id"]]["timestamp"] for c in cfg["cameras"] if by_id.get(c["id"], {}).get("timestamp")]
     when = at or (datetime.fromisoformat(max(taken)).astimezone(SGT) if taken
                   else datetime.now(SGT).replace(microsecond=0))
-    totals = {c: {d: {"total": 0, "car": 0, "motorcycle": 0, "bus_lorry": 0, "cams": 0} for d in DIRS}
+    totals = {c: {d: {"total": 0, "car": 0, "motorcycle": 0, "bus_lorry": 0, "bike_queue": 0.0, "cams": 0}
+                  for d in DIRS}
               for c in cfg["crossings"]}
     cams_out = []
     for cam in cfg["cameras"]:
@@ -191,11 +217,14 @@ def count_at(dets: list, cfg: dict, at: datetime | None):
                 if any(inside(px, py, poly) for poly in ps):
                     t = totals[cam["crossing"]][d]
                     t[k] += 1
-                    t["total"] += 1
+                    if k != "motorcycle":
+                        t["total"] += 1
                     out_boxes.append([int(b[0]), int(b[1]), int(b[2]), int(b[3]), k, d])
                     break
+        dens = crowd.density(img, roi)
         for d in lanes:
             totals[cam["crossing"]][d]["cams"] += 1
+            totals[cam["crossing"]][d]["bike_queue"] += crowd.sum_in(dens, roi, lanes[d])
         cams_out.append({"id": cam["id"], "crossing": cam["crossing"], "name": cam["name"],
                          "image": src["image"], "taken": src.get("timestamp", item.get("timestamp")),
                          "lanes": lanes, "boxes": out_boxes})
@@ -206,7 +235,7 @@ def count_at(dets: list, cfg: dict, at: datetime | None):
 
 
 def history_rows(when: datetime, totals: dict) -> list[list]:
-    return [[when.isoformat(), c, d, t["total"], t["car"], t["motorcycle"], t["bus_lorry"]]
+    return [[when.isoformat(), c, d, t["total"], t["car"], t["motorcycle"], t["bus_lorry"], round(t["bike_queue"], 1)]
             for c, dd in totals.items() for d, t in dd.items() if t["cams"]]
 
 
@@ -239,7 +268,7 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
     for r in rows:
         if now - timedelta(hours=36) <= r["t"] <= now:
             recent[f"{r['crossing']}.{r['direction']}"].append(
-                [r["time"], int(r["total"])] + [int(r[k]) for k in KIND_KEYS])
+                [r["time"], int(r["total"])] + [int(r[k]) for k in KIND_KEYS] + [float(r.get("bike_queue") or 0)])
     (DATA / "recent.json").write_text(json.dumps(recent, separators=(",", ":")))
     if totals is None:
         return {}
@@ -252,11 +281,16 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
             full = usual.get(c, {}).get(d, {}).get("full")
             beyond = bool(t["cams"] and full and t["total"] >= full)
             kinds = {}
-            for k in KIND_KEYS:
+            bu, _ = usual_for(usual, c, d, now, "bike_queue")
+            bands = usual.get(c, {}).get(d, {}).get("bike_bands")
+            kinds["bike_queue"] = {"index": round(t["bike_queue"], 1), "usual": bu,
+                                   "queue": bike_level(t["bike_queue"], bands) if t["cams"] else "no photo",
+                                   "level": level(t["bike_queue"], bu) if t["cams"] else "no photo"}
+            for k in ("car", "bus_lorry"):
                 ku, _ = usual_for(usual, c, d, now, k)
                 kinds[k] = {"n": t[k], "usual": ku, "level": level(t[k], ku) if t["cams"] else "no photo",
                             "minutes": minutes_to_clear(t[k], rates.get(k)) if t["cams"] else None}
-            cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {
+            cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {"bike_queue": round(t["bike_queue"], 1)} | {
                 "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo",
                 "beyond_camera": beyond, "kinds": kinds}
     latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out}
@@ -289,14 +323,14 @@ def main(argv: list[str]) -> int:
         print(f"merged {len(rows)} rows")
         return 0
 
-    dets = load_detectors()
+    dets, crowd = load_detectors(), load_crowd()
     if "--backfill" in argv:
         t, end, out = parse(arg("--backfill")), parse(arg("--backfill", 2)), arg("--out")
         with open(out, "w", newline="") as fh:
             w = csv.writer(fh)
             w.writerow(FIELDS)
             while t <= end:
-                res = count_at(dets, cfg, t)
+                res = count_at(dets, cfg, t, crowd)
                 if res:
                     w.writerows(history_rows(res[0], res[1]))
                     fh.flush()
@@ -305,7 +339,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     at = parse(arg("--at")) if "--at" in argv else None
-    res = count_at(dets, cfg, at)
+    res = count_at(dets, cfg, at, crowd)
     if not res:
         return 0  # feed down: change nothing, try again next run
     when, totals, cams_out = res

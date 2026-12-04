@@ -66,6 +66,7 @@ a{color:inherit}
 .kind .kn small{display:block;font-size:12px;font-weight:400;opacity:.8}
 .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:4px;background:rgba(255,255,255,.14);vertical-align:1px}
 .tag.busier{background:var(--yellow);color:#111}.tag.much{background:var(--red);color:#111}.tag.quieter{background:#fff;color:var(--sign2)}
+.tag.big{font-size:15px;padding:3px 12px;margin:0}
 .beyond{grid-column:1 / 4;font-size:14px;font-weight:600;background:var(--yellow);color:#111;border-radius:8px;padding:4px 10px;margin-top:6px}
 .rough{font-size:13px;opacity:.85;margin:10px 0 0}
 /* cameras */
@@ -130,15 +131,17 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
   <div class="cols">
     <div>
       <h3>What is counted</h3>
-      <p>Every 5 minutes, when LTA posts new photos, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the vehicles in the lanes outlined on each photo, in three groups: cars (and vans), heavy vehicles and buses, and motorbikes. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <p>Every 5 minutes, when LTA posts new photos, a free GitHub job downloads the latest photos from LTA's four checkpoint cameras (two at Woodlands, two at Tuas) and a vehicle-spotting program counts the vehicles still waiting to clear a checkpoint in the lanes outlined on each photo: cars (and vans), and heavy vehicles and buses. Vehicles that have already cleared Singapore are left out. Each number is the vehicles in view at that moment, not vehicles per hour.</p>
+      <h3>Motorbike queue</h3>
+      <p>Packed motorbike queues can't be counted bike by bike: each bike is a few pixels. Instead a crowd-counting model (DM-Count, the kind used to count people in packed crowds) reads how many riders fill the outlined lanes, and that reading is placed against its own last 8 weeks for the same crossing and direction: <b>Light</b> (below the middle), <b>Moderate</b>, <b>Heavy</b> (busiest quarter) or <b>Packed</b> (busiest tenth). It reads low at dawn and night, when only headlights show, so it is a level, not a number.</p>
       <h3>Time to clear (rough guide)</h3>
-      <p>Each type's time is the number of that type in view divided by a guessed clearing rate: cars 25 a minute at Woodlands and 12 at Tuas, heavy vehicles and buses 4 and 6, motorbikes 40 and 15. No official per-type figures are published, so treat the minutes as a rough guide, not a promise. The cameras only see the last few hundred metres; when the count is as high as the busiest tenth of the last 8 weeks, the queue probably runs past the camera and the real wait is longer than shown ("+").</p>
+      <p>Cars' and heavy vehicles' time is the number in view divided by a guessed clearing rate: cars 25 a minute at Woodlands and 12 at Tuas, heavy vehicles and buses 4 and 6. Motorbikes get a queue level instead (below). No official per-type figures are published, so treat the minutes as a rough guide, not a promise. The cameras only see the last few hundred metres; when the count is as high as the busiest tenth of the last 8 weeks, the queue probably runs past the camera and the real wait is longer than shown ("+").</p>
       <h3>"Usual"</h3>
       <p>Usual is the middle value for the same half hour on the same weekday over the last 8 weeks (or for that half hour on any day, while history builds up). "Busier" means at least 20% above usual, "much busier" 60% above.</p>
     </div>
     <div>
       <h3>How far to trust it</h3>
-      <p>Cars, buses and lorries are counted well in daylight, less well at night and in heavy rain. Tightly packed motorbike queues are badly undercounted: each bike is only a few pixels, so look at the photo for those. Lanes and directions were set by hand from the camera views; the outlines on the photo show exactly what is counted.</p>
+      <p>Cars, buses and lorries are counted well in daylight, less well at night and in heavy rain. Lanes and directions were set by hand from the camera views (headlights versus tail-lights); the outlines on the photo show exactly what is counted. Most mornings (Monday to Saturday, about 5:30 to 10am) one Second Link road is reversed towards Singapore with cones, and is counted that way.</p>
       <h3>Johor side</h3>
       <p>Malaysia's official highway cameras (including the Second Link) sit behind an "I'm not a robot" check, so they are not counted automatically. You can still view them yourself on the <a href="https://www.llm.gov.my/awam/cctv1">LLM CCTV page</a>. Singapore's cameras are also on <a href="https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/traffic_information/traffic-cameras/woodlands.html">OneMotoring</a>.</p>
     </div>
@@ -156,8 +159,9 @@ const DNAME = {sg_jb:'to Johor', jb_sg:'to Singapore'};
 const fmtTime = new Intl.DateTimeFormat('en-SG',{timeZone:'Asia/Singapore',hour:'numeric',minute:'2-digit'});
 const fmtDay = new Intl.DateTimeFormat('en-SG',{timeZone:'Asia/Singapore',weekday:'long'});
 const SLOT = 30;
-const KINDS = [['car','🚗','Cars'],['bus_lorry','🚛','Heavy vehicles & buses'],['motorcycle','🏍️','Motorbikes']];
-const CHARTKINDS = [['total','All vehicles',1],['car','Cars',2],['bus_lorry','Heavy & buses',3],['motorcycle','Motorbikes',4]];
+const KINDS = [['car','🚗','Cars'],['bus_lorry','🚛','Heavy vehicles & buses'],['bike_queue','🏍️','Motorbike queue']];
+const BIKE = {light:['Light',''], moderate:['Moderate',''], heavy:['Heavy','busier'], packed:['Packed','much'], learning:['Learning…',''], 'no photo':['No photo','']};
+const CHARTKINDS = [['total','Cars, lorries & buses',1],['car','Cars',2],['bus_lorry','Heavy & buses',3],['bike_queue','Motorbike queue',5]];
 let latest = null, usual = {}, recent = {}, cam = null, mode = 'counted', pick = 'woodlands.sg_jb', kpick = 'total';
 try { const s = JSON.parse(localStorage.getItem('cc') || '{}'); if (s.cam) cam = s.cam; if (s.pick) pick = s.pick; if (s.kpick) kpick = s.kpick; } catch (e) {}
 const save = () => { try { localStorage.setItem('cc', JSON.stringify({cam, pick, kpick})); } catch (e) {} };
@@ -183,6 +187,13 @@ function renderSigns() {
       const kinds = KINDS.map(([k, ic, kl]) => {
         const kv = (v.kinds || {})[k]; if (!kv) return '';
         const [klt, klc] = LEVEL[kv.level] || ['', ''];
+        if (k === 'bike_queue') {
+          const [bl, bc] = BIKE[kv.queue] || [String(kv.queue || ''), ''];
+          const vs = ['busier', 'much busier', 'quieter'].includes(kv.level) ? ` · ${esc(klt.toLowerCase())}` : kv.level === 'usual' ? ' · about usual for now' : '';
+          return `<div class="kind"><span class="ic" aria-hidden="true">${ic}</span>
+            <span class="kl">${esc(kl)}<span class="kt">read from the photo, not a count${vs}</span></span>
+            <span class="kn"><span class="tag big ${bc}">${esc(bl)}</span></span></div>`;
+        }
         const mins = kv.minutes == null ? '' : kv.minutes < 1 ? (plus ? 'about <b>1+ min</b>' : 'under 1 min') : `about <b>${Number(kv.minutes)}${plus} min</b>`;
         const tag = ['busier', 'much busier', 'quieter'].includes(kv.level) ? `<span class="tag ${klc}">${esc(klt.replace(' than usual', ''))}</span>` : '';
         const ku = kv.usual == null ? '' : ` · usual ${Math.round(kv.usual)}`;
@@ -191,7 +202,7 @@ function renderSigns() {
           <span class="kn">${Number(kv.n)}<small>in view</small></span></div>`;
       }).join('');
       return `<div class="lane ${cls}"><span class="arrow" aria-hidden="true">${ar}</span>
-        <span class="dest">${label}<span class="mix">all vehicles in view</span></span>
+        <span class="dest">${label}<span class="mix">cars, lorries &amp; buses in view</span></span>
         <span class="num">${Number(v.total)}</span>
         <span class="pill ${lc}">${esc(lt)}${us}</span>
         ${v.beyond_camera ? '<span class="beyond">Queue probably runs past the camera: expect longer than shown</span>' : ''}
@@ -283,7 +294,7 @@ function drawChart() {
   for (let i = 1; i <= 12; i++) { const s = (cur + i) % 48, wd = cur + i >= 48 ? (now.wd + 1) % 7 : now.wd, v = usualAt(c, d, wd, s, kpick); if (v != null && (!best || v < best[1])) best = [s, v]; }
   const crn = latest.crossings[c];
   $('chartnote').innerHTML = !up.length ? 'The usual line appears once a few days of counts have built up.'
-    : best ? `<span class="quiet">Usually quietest in the next 6 hours, ${esc(crn.name.split(' (')[0])} ${DNAME[d]}: around ${slotLabel(best[0])}</span> (about ${Math.round(best[1])} ${kpick === 'total' ? 'vehicles' : esc((CHARTKINDS.find(k => k[0] === kpick) || [])[1] || '').toLowerCase()} in view). Dashed grey line: usual; coloured line: today.`
+    : best ? `<span class="quiet">Usually quietest in the next 6 hours, ${esc(crn.name.split(' (')[0])} ${DNAME[d]}: around ${slotLabel(best[0])}</span> ${kpick === 'bike_queue' ? '(motorbike queue usually lightest then)' : `(about ${Math.round(best[1])} ${kpick === 'total' ? 'cars, lorries and buses' : esc((CHARTKINDS.find(k => k[0] === kpick) || [])[1] || '').toLowerCase()} in view)`}. Dashed grey line: usual; coloured line: today.`
     : 'Dashed grey line: usual; coloured line: today.';
 }
 const ro = new ResizeObserver(drawChart); ro.observe(chart);
