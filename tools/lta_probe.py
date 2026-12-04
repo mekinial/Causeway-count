@@ -18,6 +18,9 @@ def all_rows(path):
 def km(a, b):
     return math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * math.cos(math.radians(a[0])))
 
+k = os.environ.get("LTA_DATAMALL_KEY", "")
+print(f"key present: {bool(k)}, length {len(k)}, has spaces/newlines at the ends: {k != k.strip()}")
+os.environ["LTA_DATAMALL_KEY"] = k.strip()
 print("== Estimated travel times (rows that end at a checkpoint, and every BKE/AYE row)")
 for r in all_rows("EstTravelTimes"):
     if "CHECKPOINT" in (r.get("FarEndPoint", "") + r.get("EndPoint", "")) or r.get("Name") in ("BKE", "AYE"):
