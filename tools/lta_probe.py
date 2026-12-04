@@ -22,6 +22,14 @@ k = os.environ.get("LTA_DATAMALL_KEY", "")
 print(f"key present: {bool(k)}, length {len(k)}, has spaces/newlines at the ends: {k != k.strip()}")
 print(f"ends with '=': {k.strip().endswith('=')}, only letters and digits: {k.strip().isalnum()}")
 os.environ["LTA_DATAMALL_KEY"] = k.strip()
+import hashlib
+print("key fingerprint (first 8 of sha256, to tell keys apart):", hashlib.sha256(k.strip().encode()).hexdigest()[:8])
+for path in ("v3/BusArrival?BusStopCode=83139", "EstTravelTimes", "v4/TrafficSpeedBands", "VMS", "Traffic-Imagesv2", "v2/TrafficIncidents"):
+    try:
+        req = urllib.request.Request(BASE + path, headers={"AccountKey": k.strip(), "accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r: print(path, r.status)
+    except Exception as e:
+        print(path, "->", e)
 print("== Estimated travel times (rows that end at a checkpoint, and every BKE/AYE row)")
 for r in all_rows("EstTravelTimes"):
     if "CHECKPOINT" in (r.get("FarEndPoint", "") + r.get("EndPoint", "")) or r.get("Name") in ("BKE", "AYE"):
