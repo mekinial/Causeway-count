@@ -8,6 +8,11 @@
       "name": "Tuas (Second Link)"
     }
   },
+  "_estimate_note": "ESTIMATE ONLY, used for traffic into Singapore (no live traffic times exist for that direction): minutes = the slower of cars in view / car rate and lorries & buses in view / heavy rate. The rates are guesses (no published figures), so the site labels these minutes 'estimate'. Edit them to tune.",
+  "estimate_per_min": {
+    "woodlands": {"car": 25, "bus_lorry": 4},
+    "tuas": {"car": 12, "bus_lorry": 6}
+  },
   "lta": {
     "_note": "LTA DataMall (Singapore Open Data Licence). Speed bands: road stretches heading towards each checkpoint on these roads, inside the box [lat min, lat max, lon min, lon max] and at least min_km from the checkpoint (the compound itself always crawls). Expressway: minutes for the last stretches to the checkpoint.",
     "woodlands": {

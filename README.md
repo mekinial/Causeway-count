@@ -53,9 +53,10 @@ Run locally: `pip install -r requirements.txt`, then `python counter/count.py` (
 ## Limits
 
 - Each number is vehicles **in view** at that moment, not vehicles per hour.
-- There is no waiting-time estimate: the cameras see only the last few hundred metres. For traffic to Johor, LTA road
-  speeds show how far back the crawl reaches (`counter/lta.py`). When a count reaches the busiest tenth of the last 8
-  weeks, the site says the queue probably runs past the camera.
+- The headline minutes: to Johor, LTA's live traffic time for the last expressway stretch to the checkpoint (booth
+  queue not included); into Singapore, an **estimate** from the queue in view at guessed clearing rates
+  (`estimate_per_min` in `counter/cameras.json`). The cameras see only the last few hundred metres, so estimates read
+  low in big jams; "+" marks a count in the busiest tenth of the last 8 weeks (queue probably past the camera).
 - Motorbikes are shown as a queue level, not a count: packed bike queues can't be counted bike by bike. The level reads
   low at dawn and night. Night and heavy rain lower all counts.
 - Only vehicles still waiting to clear a checkpoint are counted (arrivals on the BKE and AYE are left out).

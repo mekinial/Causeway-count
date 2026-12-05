@@ -71,6 +71,8 @@ a{color:inherit}
 .road b{font-weight:800}
 .vms{background:#111;color:#ffb400;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.04em;border:3px solid #444;border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:15px}
 .vms small{display:block;color:#bbb;font-family:Overpass,system-ui,sans-serif;font-weight:400;letter-spacing:0;font-size:12px;margin-top:4px}
+.count2{grid-column:2 / 4;font-size:15px;opacity:.95}
+.count2 b{font-size:20px;font-weight:800;margin-right:4px}
 .beyond{grid-column:1 / 4;font-size:14px;font-weight:600;background:var(--yellow);color:#111;border-radius:8px;padding:4px 10px;margin-top:6px}
 /* cameras */
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
@@ -139,8 +141,8 @@ button:focus-visible{outline:3px solid var(--sg);outline-offset:2px}
       <p>For traffic heading to Johor, LTA's live road speeds show how much of the roads leading to each checkpoint (BKE and Woodlands Centre Road; the AYE) is crawling, and LTA's expressway times show the last stretch to the checkpoint. These reach further back than the cameras. LTA overhead signs that mention a checkpoint are shown word for word at the top. Johor-side roads are not covered.</p>
       <h3>Motorbike queue</h3>
       <p>Packed motorbike queues can't be counted bike by bike: each bike is a few pixels. Instead a crowd-counting model (DM-Count, the kind used to count people in packed crowds) reads how many riders fill the outlined lanes, and that reading is placed against its own last 8 weeks for the same crossing and direction: <b>Light</b> (below the middle), <b>Moderate</b>, <b>Heavy</b> (busiest quarter) or <b>Packed</b> (busiest tenth). It reads low at dawn and night, when only headlights show, so it is a level, not a number.</p>
-      <h3>How long is the queue?</h3>
-      <p>The cameras only see the last few hundred metres, so the site doesn't guess a waiting time. For traffic heading to Johor, LTA's road speeds ("Beyond the cameras") show how far back the crawl reaches. When a count is as high as the busiest tenth of the last 8 weeks, the queue probably runs past the camera, and the site says so.</p>
+      <h3>The minutes</h3>
+      <p><b>To Johor Bahru:</b> LTA's live traffic time for the last expressway stretch to the checkpoint (BKE from the SLE; AYE from the PIE). It is measured from real traffic, but stops at the checkpoint: the queue at the booths is not included. <b>To Singapore:</b> there are no live traffic times for this direction (the queue starts in Johor), so the minutes are an <b>estimate</b>: cars in view divided by a guessed 25 a minute at Woodlands and 12 at Tuas, and lorries and buses by 4 and 6, whichever is slower. The cameras see only the last few hundred metres, so in a big jam the real wait can be far longer; "+" means the queue probably runs past the camera.</p>
       <h3>"Usual"</h3>
       <p>Usual is the middle value for the same half hour on the same weekday over the last 8 weeks (or for that half hour on any day, while history builds up). "Busier" means at least 20% above usual, "much busier" 60% above.</p>
     </div>
@@ -204,19 +206,28 @@ function renderSigns() {
           <span class="kl">${esc(kl)}${tag}<span class="kt">${ku ? ku.slice(3) : 'usual not known yet'}</span></span>
           <span class="kn">${Number(kv.n)}<small>in view</small></span></div>`;
       }).join('');
+      const m = v.minutes;
+      const big = m ? `${m.value < 1 ? '&lt;1' : Number(m.value)}${m.plus ? '+' : ''}<small>min${m.source === 'estimate' ? ' · estimate' : ''}</small>`
+                    : `${Number(v.total)}<small>in view</small>`;
+      const sub = m ? (m.source === 'lta'
+          ? `to reach the checkpoint · LTA live traffic, ${esc(m.label)}${m.usual != null ? ` · usual ${Math.round(m.usual)} min` : ''} · booth queue not included`
+          : `wait estimated from the queue in view${m.usual != null ? ` · usual ~${Math.round(m.usual)} min` : ''}${m.plus ? ' · queue runs past the camera, likely longer' : ''}`)
+        : 'cars, lorries &amp; buses in view';
+      const count = m ? `<span class="count2"><b>${Number(v.total)}</b> cars, lorries &amp; buses in view</span>` : '';
       return `<div class="lane ${cls}"><span class="arrow" aria-hidden="true">${ar}</span>
-        <span class="dest">${label}<span class="mix">cars, lorries &amp; buses in view</span></span>
-        <span class="num">${Number(v.total)}</span>
+        <span class="dest">${label}<span class="mix">${sub}</span></span>
+        <span class="num">${big}</span>
+        ${count}
         <span class="pill ${lc}">${esc(lt)}${us}</span>
         ${v.beyond_camera ? '<span class="beyond">Queue probably runs past the camera: expect longer than shown</span>' : ''}
-        ${roadLine(v.road)}
+        ${roadLine(v.road, m && m.source === 'lta')}
         <div class="kinds">${kinds}</div></div>`;
     }).join('') + '</div>';
   }).join('');
 }
 
 // Singapore's own road data beyond the cameras (LTA DataMall): crawling km on the roads to the checkpoint, expressway time
-function roadLine(r) {
+function roadLine(r, skipExpressway) {
   if (!r) return '';
   const bits = [];
   (r.parts || []).forEach(p => {
@@ -224,7 +235,7 @@ function roadLine(r) {
     const txt = km < 0.1 ? 'moving freely' : `<b>${km.toFixed(1)} km</b> crawling (under 20 km/h)`;
     bits.push(`${esc(p.label)}: ${txt}${u != null && (r.parts || []).length === 1 ? ` · usual ${Number(u).toFixed(1)} km` : ''}`);
   });
-  if (r.expressway) bits.push(`${esc(r.expressway.label)}: <b>${Number(r.expressway.minutes)} min</b>${r.expressway.usual != null ? ` · usual ${Math.round(r.expressway.usual)}` : ''}`);
+  if (r.expressway && !skipExpressway) bits.push(`${esc(r.expressway.label)}: <b>${Number(r.expressway.minutes)} min</b>${r.expressway.usual != null ? ` · usual ${Math.round(r.expressway.usual)}` : ''}`);
   return bits.length ? `<span class="road">🛣️ Beyond the cameras (LTA road data)<br>${bits.join('<br>')}</span>` : '';
 }
 function renderVms() {

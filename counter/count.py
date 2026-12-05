@@ -315,11 +315,37 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
             cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {"bike_queue": round(t["bike_queue"], 1),
                                                                          "road": road_out} | {
                 "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo",
-                "beyond_camera": beyond, "kinds": kinds}
+                "beyond_camera": beyond, "kinds": kinds,
+                "minutes": minutes_block(c, d, t, usual, now, road_out, beyond, cfg)}
     latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out,
               "signs": (road or {}).get("_signs", [])}
     (DATA / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
     return cross_out
+
+
+def estimate_minutes(car, bus_lorry, rates):
+    """Into-Singapore estimate: the slower of the car queue and the lorry/bus queue at guessed clearing rates."""
+    if car is None or bus_lorry is None or not rates.get("car") or not rates.get("bus_lorry"):
+        return None
+    return round(max(car / rates["car"], bus_lorry / rates["bus_lorry"]))
+
+
+def minutes_block(c: str, d: str, t: dict, usual: dict, now: datetime, road_out: dict | None, beyond: bool, cfg: dict):
+    """The panel's headline: LTA live traffic minutes to the checkpoint (to Johor) or an estimate from the queue in view
+    (into Singapore). None when there is nothing to show."""
+    if d == "sg_jb":
+        ex = (road_out or {}).get("expressway")
+        if not ex:
+            return None
+        return {"value": ex["minutes"], "usual": ex.get("usual"), "source": "lta", "label": ex["label"], "plus": False}
+    rates = cfg.get("estimate_per_min", {}).get(c, {})
+    v = estimate_minutes(t["car"], t["bus_lorry"], rates) if t["cams"] else None
+    if v is None:
+        return None
+    uc, _ = usual_for(usual, c, d, now, "car")
+    ub, _ = usual_for(usual, c, d, now, "bus_lorry")
+    return {"value": v, "usual": estimate_minutes(uc, ub, rates), "source": "estimate",
+            "label": "estimate from the queue in view", "plus": beyond}
 
 
 def main(argv: list[str]) -> int:
