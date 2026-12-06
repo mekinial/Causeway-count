@@ -3213,3 +3213,7 @@ time,crossing,direction,total,car,motorcycle,bus_lorry,bike_queue,road_slow_km,e
 2026-12-07T03:16:17+08:00,tuas,sg_jb,12,6,2,6,31.7,0,5
 2026-12-07T03:16:17+08:00,woodlands,jb_sg,10,10,0,0,3.2,,
 2026-12-07T03:16:17+08:00,woodlands,sg_jb,11,11,0,0,2.1,0.18,2
+2026-12-07T03:20:57+08:00,tuas,jb_sg,6,5,0,1,10.9,,
+2026-12-07T03:20:57+08:00,tuas,sg_jb,12,6,0,6,24.1,0,5
+2026-12-07T03:20:57+08:00,woodlands,jb_sg,21,20,1,1,1.7,,
+2026-12-07T03:20:57+08:00,woodlands,sg_jb,9,9,0,0,1.5,0.15,2
