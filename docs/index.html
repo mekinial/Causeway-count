@@ -220,6 +220,7 @@ function renderSigns() {
         ${count}
         <span class="pill ${lc}">${esc(lt)}${us}</span>
         ${v.beyond_camera ? '<span class="beyond">Queue probably runs past the camera: expect longer than shown</span>' : ''}
+        ${v.glare ? '<span class="beyond">Floodlight glare on the camera: the count reads low, so check the photo</span>' : ''}
         ${roadLine(v.road, m && m.source === 'lta')}
         <div class="kinds">${kinds}</div></div>`;
     }).join('') + '</div>';

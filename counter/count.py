@@ -73,6 +73,23 @@ def lanes_at(cam: dict, t: datetime) -> dict:
     return cam["lanes"]
 
 
+GLARE_SHARE = 0.2   # share of near-white pixels in the lanes above which floodlights/headlights wash the photo out
+
+
+def glare_share(img, lanes: dict) -> float:
+    """Share of the counted lanes that is near-white (>= 200 of 255). Normally 2-9%; a lit-up night queue under
+    floodlights reaches 20-30%, and then the detector finds only a fraction of the vehicles."""
+    import numpy as np
+    from PIL import ImageDraw
+    m = Image.new("L", img.size, 0)
+    dr = ImageDraw.Draw(m)
+    for ps in lanes.values():
+        for poly in ps:
+            dr.polygon([tuple(q) for q in poly], fill=255)
+    a, mk = np.asarray(img.convert("L")), np.asarray(m) > 0
+    return float(np.mean(a[mk] >= 200)) if mk.any() else 0.0
+
+
 def kind_of(c: int) -> str:
     return "" if c == RIDER else KINDS.get(c, "")
 
@@ -206,6 +223,8 @@ def count_at(dets: list, cfg: dict, at: datetime | None, crowd: Crowd | None = N
             if not k:
                 continue
             px, py = (b[0] + b[2]) / 2, b[3]
+            if any(inside((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, poly) for poly in cam.get("ignore", [])):
+                continue  # a fixed object the detector mistakes for a vehicle (e.g. an overhead signboard)
             for d, ps in lanes.items():
                 if any(inside(px, py, poly) for poly in ps):
                     t = totals[cam["crossing"]][d]
@@ -215,10 +234,12 @@ def count_at(dets: list, cfg: dict, at: datetime | None, crowd: Crowd | None = N
                     out_boxes.append([int(b[0]), int(b[1]), int(b[2]), int(b[3]), k, d])
                     break
         dens = crowd.density(img, roi)
+        glare = glare_share(img, lanes) >= GLARE_SHARE
         for d in lanes:
             totals[cam["crossing"]][d]["cams"] += 1
+            totals[cam["crossing"]][d]["glare"] = totals[cam["crossing"]][d].get("glare", False) or glare
             totals[cam["crossing"]][d]["bike_queue"] += crowd.sum_in(dens, roi, lanes[d])
-        cams_out.append({"id": cam["id"], "crossing": cam["crossing"], "name": cam["name"],
+        cams_out.append({"id": cam["id"], "crossing": cam["crossing"], "name": cam["name"], "glare": glare,
                          "image": src["image"], "taken": src.get("timestamp", item.get("timestamp")),
                          "lanes": lanes, "boxes": out_boxes})
     if not cams_out:
@@ -315,7 +336,7 @@ def refresh(now: datetime, totals: dict | None = None, cams_out: list | None = N
             cross_out[c][d] = {k: t[k] for k in ("total",) + KIND_KEYS} | {"bike_queue": round(t["bike_queue"], 1),
                                                                          "road": road_out} | {
                 "usual": u, "usual_basis": basis, "level": level(t["total"], u) if t["cams"] else "no photo",
-                "beyond_camera": beyond, "kinds": kinds,
+                "beyond_camera": beyond, "kinds": kinds, "glare": bool(t.get("glare")),
                 "minutes": minutes_block(c, d, t, usual, now, road_out, beyond, cfg)}
     latest = {"updated": now.isoformat(), "crossings": cross_out, "cameras": cams_out,
               "signs": (road or {}).get("_signs", [])}
